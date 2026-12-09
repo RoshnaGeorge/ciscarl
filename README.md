@@ -99,6 +99,27 @@ its numbers are reproduced by the gates and checked against
 `results/CANONICAL_RESULTS.md`. The detailed IEEE paper has a builder
 (`paper/build_ieee_detailed.py`) and can be regenerated from the same evidence.
 
+## Demo
+
+`demo/app.py` is a Streamlit clinical console with five tabs:
+
+1. **Trial** — CONSORT flow for the 2,139 randomised / four arms, Table 1 with
+   standardised mean differences for arms 0/1, and Kaplan–Meier with a
+   number-at-risk table.
+2. **Patient** — one record with baseline, week-20 and week-96 CD4, CD8,
+   predicted survival and rule status.
+3. **Risk calculator** — live inference from the saved bundle on all 12
+   covariates.
+4. **Decision** — validation LCB, MDE and GATES.
+5. **Simulation** — the planted-effect scan (SIMULATION, not trial evidence).
+
+```bash
+py -3.13 -m streamlit run demo/app.py --server.port 8790
+```
+
+The console loads `models/c200_commit_bundle.pkl`; the real-data decision
+remains INSUFFICIENT.
+
 ## Seeds
 
 | Block | Seeds |
