@@ -129,3 +129,37 @@ coverage 0.133 / 0.117 vs 0.548 / 0.563.
 - External validation on PBC: out of scope for this ACTG175-only project.
 - Learned stacking meta-learner (only equal-weight stacking was tested).
 - Longitudinal TMLE (fixed-horizon IPCW-TMLE was tested and rejected).
+
+## 9. Post-freeze Gate 49 (2026-12-09)
+
+Gate 49 is a separate small-sample redesign; it does not change the canonical
+numbers. Details: `results/gate49_verdict.md`, `results/REVIEW_RESPONSE.md`.
+
+**Defensible**
+
+- The correct censoring model is `G(t|X,A)`. Under an arm-dependent stress DGP,
+  `G(t|X)` has bias +0.062 and 45% coverage; `G(t|X,A)` has bias +0.024 and 100%
+  coverage. On ACTG175 the treatment coefficient is small (HR 0.919), so the
+  frozen conclusion is unchanged.
+- At n = 1054, abstention is the correct decision: the 80%-power minimum
+  detectable validation effect is 0.635 for a 61-patient rule and 0.298 for a
+  278-patient rule.
+- A proportional support floor (`max(20, 5% of discovery) = 27`) removes the
+  mechanical support failure; honest split-half selection avoids the
+  winner's-curse leaf and commits on the canonical split with a 278-patient rule
+  (validation +0.164, LCB +0.020).
+
+**Not defensible**
+
+- ❌ "C200-A is more reliable at n = 1054." In 40 matched simulations it commits
+  12.5% of the time (frozen 27.5%) and does not beat the constant baseline on
+  MAE (0.121 vs 0.087) or free-treatment policy value (0.003 vs 0.068).
+- ❌ "The subgroup benefits more than the rest." On validation, Delta is −0.085
+  (frozen) and −0.037 (stable); only the assessment partition is positive, and
+  the stable interval includes zero.
+- ❌ "The small-sample model is a better population policy." It wins only on
+  per-treated effect and purity, and on net benefit once treatment costs more
+  than ~0.07.
+- ❌ "The canonical-split C200-A commit is confirmatory." The split had already
+  been inspected in the exploratory probe; the 40-replication simulation is the
+  confirmatory test.

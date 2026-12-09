@@ -76,6 +76,8 @@ def full_commands(jobs=None):
         ("Gate 46  ensemble versus CART", gate("gate46", "--reps", "20", *j)),
         ("Gate 47  CART tuning on subgroup performance", gate("gate47", "--reps", "20", *j)),
         ("Gate 48  SHAP and LIME explainability", gate("gate48", "--n-lime", "40", "--seeds", "5")),
+        ("Gate 49  small-sample redesign and review response",
+         gate("gate49", "--mode", "all", "--reps", "40", *j)),
     ]
     return cmds
 
@@ -100,6 +102,7 @@ def quick_commands():
         ("Gate 42", gate("gate42")),
         ("Gate 43", gate("gate43")),
         ("Gate 44", gate("gate44")),
+        ("Gate 49", gate("gate49", "--mode", "sim", "--reps", "1", "--jobs", "1")),
     ]
 
 

@@ -1,0 +1,2 @@
+commit >= frozen + 10pp,purity >= frozen - 0.05,delta > 0,MAE <= constant,null <= 5%
+False,True,True,False,True

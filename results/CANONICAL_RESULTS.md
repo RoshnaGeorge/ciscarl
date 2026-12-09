@@ -172,3 +172,29 @@ Full tables and decisions: `results/EVIDENCE_EXTENSION.md`, `gate31_*`,
   Moderate agreement, not definitive.
 * Decision: no model change; SHAP and LIME are secondary explanations. The rule
   remains the primary explanation.
+
+## Post-freeze review (Gate 49)
+
+Gate 49 (`results/gate49_verdict.md`, `results/REVIEW_RESPONSE.md`) is a separate
+small-sample redesign; it does **not** change the numbers above.
+
+* P0: the frozen censoring model is `G(t|X)`. Under a stress simulation with
+  arm-dependent censoring, `G(t|X)` has bias +0.062 and 45% coverage, while
+  `G(t|X,A)` has bias +0.024 and 100% coverage. On ACTG175 the treatment
+  coefficient is small (HR 0.919), so the discovery ATE moves from +0.180 to
+  +0.170 and the frozen rule's validation effect from +0.116 to +0.109; the
+  decision is unchanged (abstain).
+* P1/P2: adaptive support (`max(20, 5% of discovery) = 27`) plus honest
+  split-half selection picks a 278-patient rule on the canonical split:
+  validation +0.164 (SE 0.088, LCB +0.020), assessment +0.234, assessment Delta
+  +0.246 [-0.003, +0.495]. On validation, however, Delta is -0.037
+  [-0.275, +0.201]: the rule has a positive effect, not a higher effect than the
+  rest. This is illustrative, not confirmatory.
+* P3/P4: in 40 simulations matched to ACTG175 (n=1054, 527/263/264, 9.7%
+  censoring), the stable rule commits 12.5% (frozen 27.5%), has MAE 0.121
+  (constant 0.087) and policy value 0.003 (treat-all 0.068). It wins only on
+  per-treated effect (0.111 vs 0.068) and purity (0.592 vs 0.401), and on net
+  benefit once treatment costs more than ~0.07.
+* Decision: **do not adopt C200-A**. The limiting factor is sample size, not the
+  learner. The minimum detectable validation effect is 0.64 for a 61-patient
+  rule and 0.30 for a 278-patient rule.

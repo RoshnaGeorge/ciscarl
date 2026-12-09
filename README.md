@@ -4,7 +4,8 @@ Support-constrained interpretable survival subgroup discovery on ACTG175.
 
 ## What this is
 
-The final model is **C200-I**:
+The frozen canonical model is **C200** (the isotonic prediction variant from
+Gate 33 is **C200-I**):
 
 - estimand: `tau(730 | x) = S1(730 | x) - S0(730 | x)`, composite progression-free endpoint,
   treatment-policy strategy;
@@ -21,6 +22,13 @@ On ACTG175 the support floor cannot be met: the fallback rule is
 `cd40 <= 407.5 & wtkg > 71.0 & homo <= 0.5` (support 61), validation
 `+0.116` (SE 0.222, LCB `-0.250`), so the model **abstains**.
 
+Gate 49 is a **post-freeze small-sample redesign** (adaptive support, honest
+split-half selection, `G(X,A)` censoring, n=1054 simulation). It is not adopted:
+it fixes the mechanical fallback and commits on the canonical split with a
+278-patient rule, but in 40 matched simulations it does not beat the constant /
+treat-all baseline on MAE or free-treatment policy value. See
+`results/gate49_verdict.md` and `results/REVIEW_RESPONSE.md`.
+
 ## Layout
 
 ```text
@@ -33,6 +41,9 @@ results/                    canonical results, claims, gate evidence
 paper/                      engineering report, detailed IEEE paper, figures
 run_all.py                  one-command re-run of the final evidence
 ```
+
+Gate 49 (small-sample redesign and review response) writes only
+`results/gate49_*`; it never overwrites the frozen evidence.
 
 ## Install
 
@@ -73,7 +84,8 @@ sandbox and never touches `results/`.
   35 (fairness/SHAP/transport), 36 (TMLE), 37 (horizon), 38 (features),
   39 (learned stacking), 40 (SCRE alpha path), 41 (selection-aware intervals),
   42-44 (horizon optimisation and stability), 45-47 (CART tuning and ensembles),
-  48 (SHAP and LIME explainability).
+  48 (SHAP and LIME explainability), 49 (small-sample redesign and review
+  response).
 
 Gates 1-22 are historical evidence; run any of them directly, for example:
 
@@ -114,6 +126,8 @@ its numbers are reproduced by the gates and checked against
 - `results/CANONICAL_RESULTS.md` — single source of truth for every reported number.
 - `results/CLAIMS_v1.17.md` — defensible and withdrawn claims.
 - `results/EVIDENCE_EXTENSION.md` — Gates 31-44 summary.
+- `results/gate49_verdict.md` — small-sample redesign, P0-P4 evidence and decision.
+- `results/REVIEW_RESPONSE.md` — point-by-point response to the end-semester review.
 - `paper/CISCaRL_Engineering_Report_v2.docx` — 40-page engineering report.
 - `paper/CISCaRL_IEEE_conference_detailed.docx` — 8-page IEEE-style paper.
 - `paper/figs/` — all paper figures.
@@ -128,3 +142,9 @@ its numbers are reproduced by the gates and checked against
 - Fairness is underpowered: every race/gender group has < 30 rule patients.
 - PBC external validation is out of scope by the ACTG175-only protocol.
 - Longitudinal TMLE was removed; fixed-horizon IPCW-TMLE was tested and rejected.
+- At n = 1054 the model abstains because a 61-patient rule has a minimum
+  detectable validation effect of ~0.64; Gate 49 shows that adaptive support and
+  honest selection do not beat the constant baseline at this sample size.
+- The censoring model should condition on treatment (`G(X,A)`) when censoring
+  differs by arm; on ACTG175 the adjusted coefficient is small (HR 0.92) and the
+  frozen conclusion is unchanged.

@@ -1,0 +1,33 @@
+{
+  "features": [
+    "cd40",
+    "cd80",
+    "age",
+    "wtkg",
+    "karnof",
+    "hemo",
+    "homo",
+    "race",
+    "gender",
+    "drugs",
+    "str2",
+    "symptom"
+  ],
+  "n": 1054,
+  "split": {
+    "discovery": 527,
+    "validation": 263,
+    "assessment": 264
+  },
+  "horizon": 730.0,
+  "frozen_rule": "cd40 <= 407.5 & wtkg > 71.0 & homo <= 0.5",
+  "frozen_support": 61,
+  "frozen_decision": "INSUFFICIENT",
+  "stable_rule": "cd40 <= 407.5 & wtkg > 62.7 & drugs <= 0.5",
+  "stable_decision": "TREAT",
+  "artefacts": [
+    "c200_commit_bundle.pkl",
+    "c200_stable_bundle.pkl"
+  ],
+  "metrics": "results/model_metrics.csv"
+}

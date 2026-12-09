@@ -1,0 +1,380 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage[T1]{fontenc}
+\usepackage{times}
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{url}
+
+\graphicspath{{figs/}}
+
+\begin{document}
+
+\title{Support-Constrained Interpretable Subgroup Discovery\\for Survival Outcomes: An Honest Evaluation on ACTG175}
+
+\author{
+\IEEEauthorblockN{Roshna George, Sanjeev Vakalapudi, Nithilan Rameshkumar}
+\IEEEauthorblockA{Department of Computer Science\\
+Amrita Vishwa Vidyapeetham, Bengaluru, India\\
+BL.SC.U4cse24043, BL.SC.U4cse24054, BL.SC.U4cse24031}
+}
+
+\maketitle
+
+\begin{abstract}
+Interpretable subgroup analyses are usually justified by the claim that they
+find patients who benefit more than the average. We test that claim for a
+support-constrained survival rule model (CISCaRL) on the ACTG175 trial. The
+estimand is the 730-day survival difference between ZDV+ddI and ZDV
+monotherapy. Estimation uses per-arm Cox models, a conditional censoring model,
+five-fold cross-fitting and an AIPW pseudo-outcome; a depth-3 CART turns the
+pseudo-outcome into conjunctive rules, a support floor controls winner's curse,
+and a one-sided lower confidence bound gates the treatment recommendation. On
+ACTG175 the model abstains: the selected rule covers 61 patients and its
+validation effect (+0.116, SE 0.222, LCB $-0.250$) cannot be certified. We show
+that abstention is the statistically correct decision at this sample size: a
+61-patient rule has a minimum detectable effect of 0.64 against an observed
+0.11. A simulation matched to the trial (n = 1054, identical partitions and
+censoring) confirms that no subgroup variant beats a constant treatment effect
+on population MAE or free-treatment policy value, although all of them achieve a
+higher effect per treated patient and higher purity. The contribution is a
+verified causal-ML pipeline, a pre-registered evaluation protocol, and a
+documented negative result that locates the limiting factor in sample size
+rather than in model class.
+\end{abstract}
+
+\begin{IEEEkeywords}
+heterogeneous treatment effects, survival analysis, subgroup discovery, AIPW,
+cross-fitting, negative results, ACTG175
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+Subgroup analyses promise personalisation: identify the region of covariate
+space where a treatment works best and treat only those patients. The promise is
+easy to state and hard to verify, because the counterfactual is unobserved. A
+model can always report a subgroup with a large in-sample effect; whether that
+subgroup generalises, and whether it beats simply treating everyone, requires a
+separate argument.
+
+This paper evaluates one such model, CISCaRL, on ACTG175 \cite{hammer1996}.
+Rather than reporting a favourable subgroup, we ask three questions. First, does
+the pipeline commit to a subgroup on the real trial? Second, if it abstains, is
+that because the method is broken or because the data cannot support a claim?
+Third, under conditions matched to the trial, does the subgroup model beat
+trivial baselines?
+
+The answers are: no, it abstains; the abstention is correct, because a
+61-patient rule has a minimum detectable effect of 0.64 while the observed
+effect is 0.11; and no, at $n=1054$ every subgroup variant loses to a constant
+treatment effect on population accuracy and on free-treatment policy value. The
+subgroup model wins only on effect per treated patient and purity, i.e.\ it is a
+precision instrument for expensive treatments, not a better population policy.
+
+\noindent\textbf{Contributions.}
+\begin{itemize}
+\item A support-constrained, cross-fitted AIPW/CART pipeline for survival
+subgroup discovery, with an explicit commitment rule.
+\item A pre-registered gate protocol that tests every modelling choice against
+alternatives, including a matched small-sample simulation and constant /
+treat-all baselines.
+\item An honest negative result: at the trial's sample size the model abstains,
+and the simulation explains why, with minimum-detectable-effect arithmetic and a
+precision/coverage trade-off.
+\end{itemize}
+
+\section{Related Work}
+
+\subsection{Heterogeneous treatment effects}
+Causal trees and forests estimate conditional effects by recursive partitioning
+\cite{athey2016,wager2018}, and meta-learners combine arbitrary outcome models
+\cite{kunzel2019}. Doubly robust and targeted estimators provide the statistical
+target \cite{robins1994,vanderlaan2006,chernozhukov2018}. Our pipeline follows
+this line: an AIPW pseudo-outcome is the learning target, and a shallow CART is
+the interpretable learner.
+
+\subsection{Subgroup search and multiplicity}
+Searching covariate space for high-effect regions inflates false positives;
+support constraints and honest selection are the standard defences. We use a
+support floor inside tree construction and a split-half stability filter, and we
+evaluate against a constant-effect baseline rather than only against other
+search methods.
+
+\subsection{Survival and interpretability}
+Cox models \cite{cox1972} and Kaplan--Meier curves \cite{kaplan1958} provide the
+nuisances and the descriptive check. SHAP \cite{lundberg2017} and LIME
+\cite{ribeiro2016} are used as secondary explanations; the rule remains primary.
+
+\section{Method}
+
+\subsection{Estimand}
+For patient covariates $x$ and horizon $\tau=730$ days,
+\begin{equation}
+\tau(\tau \mid x) = S_1(\tau \mid x) - S_0(\tau \mid x),
+\end{equation}
+the difference in survival probability under arm 1 (ZDV+ddI) and arm 0 (ZDV),
+for the composite progression-free endpoint under a treatment-policy strategy.
+
+\subsection{Nuisances and cross-fitting}
+Per-arm Cox models estimate $S_a(t \mid x)$; a conditional censoring Cox model
+estimates $G(t \mid x)$. Both are fitted with five-fold cross-fitting inside the
+discovery partition, so no pseudo-outcome uses a model that saw its own patient.
+Censoring weights are capped at $\min(Q_{0.99}, 20)$ computed on the fitting
+rows. Proportional-hazards assumptions are checked with weighted-residual tests
+\cite{grambsch1994}. The censoring model can be specified as $G(t \mid x)$ or $G(t \mid x, a)$;
+the latter is the defensible choice when censoring differs by arm and is used in
+the matched simulation.
+
+\subsection{AIPW pseudo-outcome}
+With $Y = \mathbf{1}\{T > \tau\}/G(\tau \mid x)$ and propensity $e=0.5$,
+\begin{equation}
+\phi_a = \hat\mu_a(x) + \frac{\mathbf{1}\{A=a\}}{e}\left(Y - \hat\mu_a(x)\right),
+\end{equation}
+and $\hat\tau(x) = \phi_1 - \phi_0$. The subgroup effect is the mean of
+$\hat\tau$ over a rule's patients, with an influence-function standard error
+conditional on the selected rule.
+
+\subsection{Rule discovery and support}
+A depth-3 regression CART ($\min\_samples\_leaf=60$, squared error) is fitted to
+$\hat\tau$ on the discovery partition. Each root-to-leaf path is a conjunctive
+rule. The selected rule maximises the discovery mean $\hat\tau$ among leaves with
+at least 200 discovery patients; if no leaf reaches the floor, the largest-mean
+leaf is used and the fallback is flagged.
+
+\subsection{Commitment and calibration}
+The rule is re-estimated on validation. Treatment is recommended only if the
+one-sided 95\% lower confidence bound exceeds zero:
+\begin{equation}
+\mathrm{LCB} = \hat\tau_V - z_{0.95}\,\widehat{\mathrm{SE}}_V > 0 .
+\end{equation}
+Otherwise the model abstains. Leaf effects may be isotonic-calibrated for
+prediction only; calibration never changes the rule or the decision.
+
+\section{Evaluation Protocol}
+
+\subsection{Partitions}
+ACTG175 arms 0/1 contain $n=1054$ patients with 284 events, split 527/263/264
+(discovery/validation/assessment), stratified by treatment and event. The
+assessment partition is read once and never used for selection or commitment.
+Reporting follows TRIPOD principles \cite{collins2015}.
+
+\subsection{Baselines}
+Two trivial policies are evaluated alongside the subgroup model: \emph{constant}
+(the marginal AIPW effect applied to everyone, i.e.\ treat-all) and
+\emph{treat-none}. A subgroup model is useful only if it improves on these.
+
+\subsection{Metrics}
+Discrimination and calibration are not the target. We report: commit rate,
+support, coverage, purity, capture, effect per treated patient, $\Delta =
+\tau_{\text{inside}}-\tau_{\text{outside}}$, policy value, MAE against the
+simulated truth, and net benefit $U(\lambda) = \text{policy} - \lambda \cdot
+\text{coverage}$.
+
+\subsection{Matched simulation}
+The confirmatory experiment matches the trial: $n=1054$, identical partitions,
+ACTG175 covariates, a two-region DGP with $+0.20$ and $+0.15$ effects in
+$S(730)$, and covariate- and arm-dependent censoring calibrated to 9.7\% before
+730 days. Forty replications, seeds 490100--490139. A separate $n=8000$
+simulation documents the operating range.
+
+\section{Results}
+
+\subsection{The trial is balanced, and the arms differ overall}
+Maximal absolute standardised mean difference across 12 baseline covariates is
+0.089; none exceeds the conventional 0.1 threshold \cite{austin2009}, and none
+survives Benjamini--Hochberg correction \cite{benjamini1995}.
+Overall, $\hat\tau(730)=+0.124$ (95\% CI $-0.002$ to $+0.250$), with one-sided
+LCB $+0.018$; the marginal hazard ratio is 0.49 (95\% CI 0.39--0.63,
+log-rank $p<0.001$), and $S(730)$ is 0.732 for arm 0 and 0.865 for arm 1
+(Fig.~\ref{fig:km}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_km.pdf}
+\caption{Kaplan--Meier survival by arm on ACTG175 (n = 1054). The dashed line
+marks the 730-day horizon.}
+\label{fig:km}
+\end{figure}
+
+\subsection{The model abstains, correctly}
+The largest discovery leaf contains 173 patients, so the 200-patient floor
+cannot bind; the fallback rule is \texttt{cd40 $\le$ 407.5 \& wtkg $>$ 71.0 \&
+homo $\le$ 0.5} with 61 patients. Validation gives $+0.116$ (SE 0.222, LCB
+$-0.250$), so the decision is \textbf{INSUFFICIENT}. The assessment estimate is
+$+0.401$ [$+0.033$, $+0.770$] on 38 patients and is reported as descriptive
+only; the unadjusted Kaplan--Meier difference inside the rule is $+0.341$
+[$+0.177$, $+0.501$].
+
+Abstention is not a software failure. With $\sigma\approx1$ for the
+pseudo-outcome and 263 validation patients, a rule of discovery support $s$ has
+about $s\cdot 263/527$ validation patients and a minimum detectable effect
+(MDE, 80\% power, one-sided 5\%) shown in Table~\ref{tab:mde}. The observed
+effect, 0.11, is far below the 0.64 required for a 61-patient rule.
+
+\begin{table}[t]
+\centering
+\caption{Minimum detectable effect by rule support at n = 1054.}
+\label{tab:mde}
+\small
+\begin{tabular}{rrr}
+\toprule
+Discovery support & Expected validation $n$ & MDE \\
+\midrule
+30  & 15  & 0.906 \\
+61  & 30  & 0.635 \\
+95  & 47  & 0.509 \\
+173 & 86  & 0.377 \\
+278 & 139 & 0.298 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Matched simulation: subgroup models lose to the constant}
+Table~\ref{tab:sim} reports forty replications at the trial's sample size. All
+subgroup variants beat the constant on effect per treated patient and on purity,
+and all lose on population MAE and free-treatment policy value. The stable
+selector is significantly worse than the constant on MAE ($+0.034$
+[$+0.025$, $+0.043$]) and on policy ($-0.065$ [$-0.068$, $-0.062$]).
+
+\begin{table*}[t]
+\centering
+\caption{Matched simulation at n = 1054 (40 replications). Commit, purity,
+capture and per-treated effect are means; MAE is against the simulated truth.}
+\label{tab:sim}
+\footnotesize
+\begin{tabular}{lrrrrrrrrr}
+\toprule
+Method & Commit \% & Support & Purity & Capture & Per-treated & $\Delta$ & Policy & MAE \\
+\midrule
+Frozen C200        & 27.5 & 121.8 & 0.580 & 0.089 & 0.109 & 0.049 & 0.0062 & 0.1158 \\
+Adaptive max-mean  & 22.5 & 57.8  & 0.654 & 0.065 & 0.126 & 0.068 & 0.0045 & 0.1197 \\
+Stable C200-A      & 12.5 & 106.6 & 0.592 & 0.046 & 0.111 & 0.053 & 0.0032 & 0.1207 \\
+Constant/treat-all & 100  & 527   & 0.401 & 1.000 & 0.068 & --    & \textbf{0.0684} & \textbf{0.0869} \\
+Treat-none         & 100  & 0     & --    & 0.000 & --    & --    & 0      & 0.0869 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{The winning axis is precision, not coverage}
+Fig.~\ref{fig:tradeoff} isolates the trade-off. Subgroup models sit at low
+capture (0.03--0.09) with 0.11--0.13 effect per treated patient; the constant
+covers everyone at 0.068. Net benefit (Table~\ref{tab:net}) shows the crossover:
+at $n=1054$ the subgroup model overtakes treat-all only when a treated patient
+costs more than $\lambda\approx0.07$ survival-probability units. At $n=8000$ the
+crossover moves to $\lambda\approx0.05$.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_tradeoff.pdf}
+\caption{Capture versus effect per treated patient at n = 1054. The subgroup
+models buy precision by giving up coverage.}
+\label{fig:tradeoff}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Net benefit $U(\lambda)$ at n = 1054.}
+\label{tab:net}
+\footnotesize
+\begin{tabular}{lrrrrr}
+\toprule
+Method & $\lambda{=}0$ & 0.05 & 0.06 & 0.07 & 0.08 \\
+\midrule
+Constant & \textbf{0.0684} & \textbf{0.0184} & \textbf{0.0084} & $-0.0016$ & $-0.0116$ \\
+Frozen   & 0.0062 & 0.0032 & 0.0026 & \textbf{0.0020} & \textbf{0.0014} \\
+Adaptive & 0.0045 & 0.0025 & 0.0021 & 0.0017 & 0.0013 \\
+Stable   & 0.0032 & 0.0016 & 0.0013 & 0.0009 & 0.0006 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Rules do not replicate}
+Across 20 splits the pipeline produces 20 distinct rules with mean Jaccard
+$\approx0.34$. Fig.~\ref{fig:stab} shows why: the leaves with the largest
+discovery mean are also the least stable (6--12 matches out of 100 split-halves),
+while the broad 278-patient leaf matches 40 times. Honest split-half selection
+therefore removes the specific winner's-curse rule but does not make exact rules
+stable.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_stability.pdf}
+\caption{Split-half stability of the seven leaves. Only the 278-patient leaf
+clears the 20\% eligibility threshold.}
+\label{fig:stab}
+\end{figure}
+
+\subsection{Inside versus outside}
+Reporting the subgroup effect alone is not enough; the question is whether the
+subgroup is better than the rest. On assessment the frozen rule gives
+$\Delta=+0.325$ [$ -0.059$, $+0.709$] and the stable rule $+0.246$
+[$-0.003$, $+0.495$]; both intervals include or nearly include zero. On
+validation both are negative ($-0.085$ and $-0.037$). The defensible claim is a
+higher effect per treated patient, not a subgroup that is reliably better than
+the remainder.
+
+\subsection{Explainability is secondary}
+Exact TreeSHAP on the final CART ranks \texttt{cd40} (0.128), \texttt{homo}
+(0.093), \texttt{cd80} (0.057) and \texttt{wtkg} (0.035); all other features are
+zero. SHAP--LIME top-5 overlap is 0.767 inside the rule and 0.700 outside, with
+LIME seed stability 0.703/0.712. Agreement is moderate, so the rule remains the
+primary explanation.
+
+\section{Discussion}
+
+\subsection{The limit is sample size, not model class}
+The pipeline already uses the strongest practical components: doubly robust
+targets, cross-fitting, shallow trees and an explicit commitment rule. Flexible
+nuisances such as random survival forests \cite{ishwaran2008} and gradient
+boosting \cite{friedman2001} were tested and rejected, as were stacking, pruning
+and boosted distillation. The matched simulation shows that at $n=1054$ the
+precision/coverage trade-off, not the learner, decides the outcome. At $n\approx4000$ discovery the same pipeline
+commits in 55--70\% of replications and the 200-patient floor becomes reachable.
+The correct conclusion is an operating range, not a new algorithm.
+
+\subsection{Why the support floor matters}
+Without a floor, the discovery tree prefers small, high-mean leaves; those are
+exactly the leaves that fail to replicate (Fig.~\ref{fig:stab}). A floor converts
+a variance problem into a coverage problem, which is preferable because coverage
+can be quantified.
+
+\subsection{Abstention as a feature}
+Removing the commitment layer would produce a 61-patient recommendation with an
+MDE of 0.64. That is not a better model; it is a less honest one. The abstention
+is the model's only defensible output on this dataset.
+
+\subsection{Limitations}
+(i) The simulation truth is a two-region rectangular DGP; purity and capture are
+easier there than in a real heterogeneous population. (ii) The canonical-split
+commit of the stable rule (278 patients, LCB $+0.020$) was inspected before the
+pre-registered run and is illustrative, not confirmatory. (iii) The split-half
+score reuses the discovery pseudo-outcome, so it measures selection honesty, not
+nuisance-refit honesty. (iv) Intervals condition on the selected rule; coverage
+is 90--92.5\% in the policy audit. (v) Individual treatment effects are
+unobservable on ACTG175; accuracy can only be assessed in simulation.
+
+\section{Conclusion}
+
+CISCaRL is a support-constrained, cross-fitted causal subgroup pipeline with an
+explicit commitment rule. On ACTG175 it abstains, and the abstention is correct:
+the rule is too small for the validation set to certify. A simulation matched to
+the trial shows that no subgroup variant beats a constant treatment effect on
+population accuracy or free-treatment policy value, while all of them improve
+precision and purity. The contribution is the method plus the evaluation that
+shows where it stops working. The remaining work is sample size, not another
+learner.
+
+\section*{Reproducibility}
+Code: \texttt{ciscarl2/}, gates 1--49; notebook \texttt{CISCaRL\_31\_steps};
+results in \texttt{results/}. Gate 49 is the matched small-sample evaluation;
+the frozen release is unchanged by it.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

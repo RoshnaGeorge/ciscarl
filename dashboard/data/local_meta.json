@@ -1,0 +1,7 @@
+{
+  "base_value": 0.17965133155354,
+  "rule": "cd40 <= 407.5 & wtkg > 71.0 & homo <= 0.5",
+  "support": 61,
+  "fallback": true,
+  "n_assessment": 264
+}

@@ -1,0 +1,18 @@
+{
+  "strength": 0.6,
+  "rule": "cd40 <= 333.3 & cd80 > 775.6 & karnof > 80.1",
+  "conditions": 3,
+  "fallback": false,
+  "support": 2515,
+  "validation_n": 1287,
+  "validation_effect": 0.1381095543097576,
+  "validation_se": 0.028823380998838376,
+  "lcb": 0.09069931153281416,
+  "decision": "TREAT",
+  "assessment_effect": 0.09763402896170663,
+  "true_validation_effect": 0.12072471747434467,
+  "true_assessment_effect": 0.11465884302074798,
+  "purity": 1.0,
+  "recall": 0.4824335904027421,
+  "true_overall_effect": 0.050351898559181506
+}

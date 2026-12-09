@@ -103,7 +103,8 @@ def _cox_fit(X, T, D, t_star):
 # ---------------------------------------------------------------------------
 def crossfit_nuisances(X, A, Tobs, E, t_star, n_splits=5, seed=0,
                        mu_model="cox", return_folds=False,
-                       cap_quantiles=(0.95, 0.99)):
+                       cap_quantiles=(0.95, 0.99),
+                       censor_with_treatment=False):
     """Return mu (n x 2), G_conditional, G_marginal (all out-of-fold).
 
     mu_model='cox' keeps the outcome model correctly specified for these Cox
@@ -147,13 +148,21 @@ def crossfit_nuisances(X, A, Tobs, E, t_star, n_splits=5, seed=0,
                 mu[hold_idx, arm] = np.array(
                     [step_value(u, sf[i], t_star) for i in range(len(hold_idx))])
 
-        # conditional censoring model (Cox on X)
-        s0c, betac, _ = _cox_fit(X[fit_idx], Tobs[fit_idx],
+        # conditional censoring model (Cox on X, optionally on X and A).
+        # G(t|X) is only correct when censoring is independent of treatment
+        # given X. ACTG175 censors at different rates by arm, so the
+        # arm-adjusted option G(t|X,A) is the defensible specification.
+        if censor_with_treatment:
+            Zfit = np.column_stack([X[fit_idx], A[fit_idx]])
+            Zhold = np.column_stack([X[hold_idx], A[hold_idx]])
+        else:
+            Zfit, Zhold = X[fit_idx], X[hold_idx]
+        s0c, betac, _ = _cox_fit(Zfit, Tobs[fit_idx],
                                  (E[fit_idx] == 0).astype(int), t_star)
-        G_cond[hold_idx] = s0c ** np.exp(X[hold_idx] @ betac)
+        G_cond[hold_idx] = s0c ** np.exp(Zhold @ betac)
 
         # training-side diagnostics (used by Gate 1b; never for prediction)
-        g_fit = np.clip(s0c ** np.exp(X[fit_idx] @ betac), 1e-3, 1.0)
+        g_fit = np.clip(s0c ** np.exp(Zfit @ betac), 1e-3, 1.0)
         at_risk = Tobs[fit_idx] > t_star
         if at_risk.sum() > 5:
             w_fit = 1.0 / g_fit[at_risk]
@@ -409,7 +418,8 @@ def fit_ate(X, A, Tobs, E, t_star, e=0.5, mu_model="cox", seed=0,
 # ---------------------------------------------------------------------------
 # Outer cross-fitting: discovery/evaluation separation
 # ---------------------------------------------------------------------------
-def _fit_predict_nuisances(Xtr, Atr, Ttr, Etr, Xte, t_star, mu_model="cox"):
+def _fit_predict_nuisances(Xtr, Atr, Ttr, Etr, Xte, t_star, mu_model="cox",
+                           Ate=None, censor_with_treatment=False):
     """Fit nuisances on the training rows, predict on held-out rows."""
     n_te = len(Xte)
     mu = np.zeros((n_te, 2))
@@ -432,26 +442,37 @@ def _fit_predict_nuisances(Xtr, Atr, Ttr, Etr, Xte, t_star, mu_model="cox"):
             u = rsf.unique_times_.astype(float)
             mu[:, arm] = np.array([step_value(u, sf[i], t_star)
                                    for i in range(n_te)])
-    s0c, betac, _ = _cox_fit(Xtr, Ttr, (Etr == 0).astype(int), t_star)
-    G = np.clip(s0c ** np.exp(Xte @ betac), 1e-3, 1.0)
+    if censor_with_treatment:
+        if Ate is None:
+            raise ValueError("Ate is required when censor_with_treatment=True")
+        Ztr = np.column_stack([Xtr, Atr])
+        Zte = np.column_stack([Xte, Ate])
+    else:
+        Ztr, Zte = Xtr, Xte
+    s0c, betac, _ = _cox_fit(Ztr, Ttr, (Etr == 0).astype(int), t_star)
+    G = np.clip(s0c ** np.exp(Zte @ betac), 1e-3, 1.0)
     return mu, G
 
 
 def phi_on_holdout(Xfit, Afit, Tfit, Efit, Xhold, Ahold, Thold, t_star, e=0.5,
-                   seed=0, cap_quantile=0.99, cap_ceiling=20.0):
+                   seed=0, cap_quantile=0.99, cap_ceiling=20.0,
+                   censor_with_treatment=False):
     """AIPW phi on held-out rows; nuisances fitted on the training rows only.
 
     The weight cap is derived from an inner cross-fit of the TRAINING rows, so
     no held-out patient influences its own threshold.
     """
     _, G_in, _, fid, fcaps, _ = crossfit_nuisances(
-        Xfit, Afit, Tfit, Efit, t_star, seed=seed, return_folds=True)
+        Xfit, Afit, Tfit, Efit, t_star, seed=seed, return_folds=True,
+        censor_with_treatment=censor_with_treatment)
     w_in = ipcw_outcome(Tfit, t_star, G_in)
     w_in = w_in[w_in > 0]
     cap_val = min(float(np.quantile(w_in, cap_quantile)), cap_ceiling) \
         if w_in.size else np.inf
 
-    mu, G = _fit_predict_nuisances(Xfit, Afit, Tfit, Efit, Xhold, t_star)
+    mu, G = _fit_predict_nuisances(
+        Xfit, Afit, Tfit, Efit, Xhold, t_star,
+        Ate=Ahold, censor_with_treatment=censor_with_treatment)
     G = np.maximum(G, 1.0 / cap_val)
     Y = ipcw_outcome(Thold, t_star, G)
     phi1 = mu[:, 1] + (Ahold == 1) / e * (Y - mu[:, 1])

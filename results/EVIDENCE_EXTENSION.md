@@ -237,3 +237,17 @@ not a fairness claim.
 
 **Decision:** no model change. SHAP and LIME are secondary explainability
 evidence; the readable rule remains the primary explanation.
+
+## Gate 49 — small-sample redesign and review response
+
+Full record: `results/gate49_verdict.md`; pre-registration:
+`results/gate49_PREREGISTRATION.md`; point-by-point response:
+`results/REVIEW_RESPONSE.md`.
+
+* P0: `G(X)` under-covers when censoring depends on arm; `G(X,A)` restores
+  coverage in the stress DGP. On ACTG175 the A coefficient is small (HR 0.919).
+* P1/P2: floor 27, honest split-half selection; the canonical split commits with
+  a 278-patient rule (validation +0.164, LCB +0.020; assessment +0.234).
+* P3/P4: 40 matched n = 1054 simulations; C200-A commits 12.5% (frozen 27.5%)
+  and loses to the constant baseline on MAE (0.121 vs 0.087) and free-treatment
+  policy value (0.003 vs 0.068). **Not adopted.**
