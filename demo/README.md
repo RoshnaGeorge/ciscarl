@@ -1,8 +1,9 @@
 # Clinical demo console — CISCaRL
 
-Five screens for a viva. The trial report, patient record, risk calculator and
-evidence are kept apart from the simulation, and the simulation is labelled on
-every render.
+Six pages for a viva, in a Vireo-style clinical-trial layout: left study
+navigation, green KPI strip, wide Kaplan–Meier, arm disposition and a study
+table. The trial report, patient record, risk calculator and evidence are kept
+apart from the simulation, and the simulation is labelled on every render.
 
 ## Run
 
@@ -20,15 +21,16 @@ If `results/demo_synthetic_c200_scan.csv` is missing, regenerate it first:
 py -3.13 demo_synthetic_c200.py      # ~2 min
 ```
 
-## The screens
+## The pages
 
-| tab | contents |
+| page | contents |
 |---|---|
-| **1 · Trial** | CONSORT flow (2,139 randomised, 4 arms), Table 1 with SMD for the arms 0/1 comparison, Kaplan–Meier with a number-at-risk table, HR and log-rank tests |
-| **2 · Patient** | one record: demographics, baseline CD4/CD8, week-20 and week-96 CD4, predicted survival, rule status, history flags |
-| **3 · Risk calculator** | live inference from the saved bundle on all 12 covariates: τ(730|x), rule membership, S(730) |
-| **4 · Decision** | the LCB arithmetic, the MDE curve, GATES quintiles and the decision table |
-| **5 · Simulation** | the planted-effect scan (SIMULATION; outcomes generated on ACTG175 covariates) |
+| **Overview** | KPI strip, four-arm Kaplan–Meier, arm disposition and the decision summary |
+| **Cohort** | CONSORT flow (2,139 randomised, 4 arms), Table 1 with SMD for the arms 0/1 comparison, Kaplan–Meier with a number-at-risk table, HR and log-rank tests |
+| **Patient** | one record: demographics, baseline CD4/CD8, week-20 and week-96 CD4, predicted survival, rule status, history flags |
+| **Risk calculator** | live inference from the saved bundle on all 12 covariates: τ(730|x), rule membership, S(730) |
+| **Decision** | the LCB arithmetic, the MDE curve, GATES quintiles and the decision table |
+| **Simulation** | the planted-effect scan (SIMULATION; outcomes generated on ACTG175 covariates) |
 
 The console loads `models/c200_commit_bundle.pkl`. The real-data decision remains
 INSUFFICIENT.
@@ -40,14 +42,14 @@ commit path is visible. It is not the ACTG175 operating point: at the real
 
 ## The three-minute walkthrough
 
-| time | tab | say |
+| time | page | say |
 |---|---|---|
-| 0:00 | **1 · Trial** | "2,139 randomised into four arms; 1,054 form the two-arm comparison used by the model. The real decision is INSUFFICIENT." |
-| 0:40 | **1 · Trial** | "Table 1 is balanced — no SMD above 0.10 — and the overall HR is 0.49." |
-| 1:10 | **2 · Patient** | "Pick a record: baseline, week-20 and week-96 CD4, predicted survival, and whether it falls inside the selected rule." |
-| 1:40 | **4 · Decision** | "The rule holds 61 patients. Validation +0.109 with LCB −0.256, so the gate refuses to commit." |
-| 2:10 | **5 · Simulation** | "Same pipeline on simulated outcomes. Below strength 0.4 it abstains; from 0.4 it commits." |
-| 2:40 | **5 · Simulation** | "At HR 0.55 the LCB is +0.091. This is a simulation, not trial evidence." |
+| 0:00 | **Overview** | "2,139 randomised into four arms; 1,054 form the two-arm comparison used by the model. The real decision is INSUFFICIENT." |
+| 0:40 | **Cohort** | "Table 1 is balanced — no SMD above 0.10 — and the overall HR is 0.49." |
+| 1:10 | **Patient** | "Pick a record: baseline, week-20 and week-96 CD4, predicted survival, and whether it falls inside the selected rule." |
+| 1:40 | **Decision** | "The rule holds 61 patients. Validation +0.109 with LCB −0.256, so the gate refuses to commit." |
+| 2:10 | **Simulation** | "Same pipeline on simulated outcomes. Below strength 0.4 it abstains; from 0.4 it commits." |
+| 2:40 | **Simulation** | "At HR 0.55 the LCB is +0.091. This is a simulation, not trial evidence." |
 | 2:55 | close | "One pipeline, two outcomes. The difference is the evidence, not the code." |
 
 ## What the simulation strengths mean

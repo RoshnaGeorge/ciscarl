@@ -1,11 +1,9 @@
-"""CISCaRL clinical decision-support console.
+"""CISCaRL clinical trial console — Vireo-style layout.
 
-Clinical-report layout inspired by trial publications and public survival
-datasets (CONSORT flow, Table 1 with standardised mean differences,
-Kaplan-Meier with a number-at-risk table, patient records, and a
-decision/evidence panel).
+Design direction: Vireo clinical-trial operations (Mondaysys) — light mint
+canvas, white cards, green accent, KPI strip, wide trend chart, distribution
+panel and a study table. Content is ACTG 175 and the frozen C200-commit model.
 
-The model is frozen and loaded from models/c200_commit_bundle.pkl.
 Run from the repository root:
     py -3.13 -m streamlit run demo/app.py --server.port 8790
 """
@@ -27,13 +25,17 @@ DATA = ROOT / "ACTG175.csv"
 RES = ROOT / "results"
 BUNDLE = ROOT / "models" / "c200_commit_bundle.pkl"
 
-NAVY, TEAL, AMBER, RED, GREY = "#12324B", "#2C7A7B", "#B7791F", "#B23A48", "#5C6B7A"
-GREEN, LINE = "#0C6B52", "#DDE4EB"
+# Vireo palette
+GREEN, GREEN_D = "#0F7A5A", "#0B5F46"
+MINT, BG, INK = "#E7F3EE", "#F6F9F8", "#132A22"
+MUTED, BORDER = "#657A72", "#DFE9E4"
+AMBER, RED, TEAL, GREY = "#B7791F", "#B23A48", "#2C7A7B", "#8A9A93"
+
 HORIZON = 730.0
 ARM_LABEL = {0: "ZDV", 1: "ZDV+ddI", 2: "ZDV+ddC", 3: "ddI"}
-ARM_COLOR = {0: AMBER, 1: NAVY, 2: GREY, 3: TEAL}
-ARM_FILL = {0: "rgba(183,121,31,0.10)", 1: "rgba(18,50,75,0.12)",
-            2: "rgba(92,107,122,0.08)", 3: "rgba(44,122,123,0.10)"}
+ARM_COLOR = {0: AMBER, 1: GREEN, 2: GREY, 3: TEAL}
+ARM_FILL = {0: "rgba(183,121,31,0.10)", 1: "rgba(15,122,90,0.12)",
+            2: "rgba(138,154,147,0.08)", 3: "rgba(44,122,123,0.10)"}
 
 TABLE1_ROWS = [
     ("Age, years", "age", "c"),
@@ -60,58 +62,142 @@ FLAGS = [
     ("Stratum 2", "str2"),
 ]
 
-st.set_page_config(page_title="CISCaRL · Clinical Decision Support", page_icon="◈",
+NAV = ["Overview", "Cohort", "Patient", "Risk calculator", "Decision", "Simulation"]
+PAGE_META = {
+    "Overview": ("Trial overview",
+                 "ACTG 175 · Phase III · 2,139 randomised · 730-day endpoint"),
+    "Cohort": ("Cohort and baseline",
+               "CONSORT profile, Table 1 and Kaplan–Meier with risk table"),
+    "Patient": ("Patient record",
+                "Baseline, week-20 and week-96 labs with model-predicted survival"),
+    "Risk calculator": ("Risk calculator",
+                        "Live inference from the saved C200-commit bundle"),
+    "Decision": ("Commitment evidence",
+                 "Validation LCB, minimum detectable effect and GATES"),
+    "Simulation": ("Planted-effect simulation",
+                   "Synthetic outcomes on the real ACTG 175 covariates"),
+}
+
+st.set_page_config(page_title="CISCaRL · Clinical Trial Console", page_icon="◈",
                    layout="wide", initial_sidebar_state="expanded")
 
 st.markdown(
     """
     <style>
-      .stApp { background:#F5F7FA; }
-      .block-container { padding-top:2.6rem; padding-bottom:2rem; max-width:1600px; }
+      .stApp { background:#F6F9F8; }
+      .block-container { padding-top:1.6rem; padding-bottom:2rem; max-width:1600px; }
       header[data-testid="stHeader"] { background:transparent; }
-      .bar { display:flex; align-items:center; justify-content:space-between;
-        background:#fff; border:1px solid #DDE4EB; border-radius:10px;
-        padding:14px 20px; margin-bottom:14px; }
-      .mark { width:40px; height:40px; border-radius:8px; background:#12324B;
+      section[data-testid="stSidebar"] { background:#FFFFFF;
+        border-right:1px solid #DFE9E4; }
+      section[data-testid="stSidebar"] > div { padding-top:1.0rem; }
+
+      .mark { width:38px; height:38px; border-radius:9px; background:#0F7A5A;
         color:#fff; display:flex; align-items:center; justify-content:center;
-        font-weight:700; font-size:19px; }
-      .brand { display:flex; align-items:center; gap:12px; }
-      .t1 { font-size:1.02rem; font-weight:700; color:#12324B; }
-      .t2 { font-size:0.60rem; color:#5C6B7A; text-transform:uppercase;
-        letter-spacing:0.12em; }
-      .status { display:inline-flex; align-items:center; gap:7px;
-        padding:7px 12px; border-radius:6px; font-size:0.64rem;
-        font-weight:700; letter-spacing:0.06em; text-transform:uppercase; }
-      .ok { background:#E6F4EF; color:#0C6B52; border:1px solid #BFE3D6; }
-      .no { background:#FBEAEC; color:#8E2633; border:1px solid #F0C9CE; }
-      .sim { background:#FDF1DC; color:#8A5A10; border:1px solid #F0DCB4; }
-      .neu { background:#EEF3F7; color:#12324B; border:1px solid #DDE4EB; }
-      .dot { width:7px; height:7px; border-radius:50%; background:currentColor; }
-      .sec-title { font-size:0.70rem; font-weight:700; color:#12324B;
-        text-transform:uppercase; letter-spacing:0.09em;
-        border-left:3px solid #2C7A7B; padding-left:8px; margin:2px 0 8px; }
-      .sec-sub { font-size:0.68rem; color:#5C6B7A; padding-left:11px;
+        font-weight:700; font-size:18px; }
+      .brand { display:flex; align-items:center; gap:11px; }
+      .t1 { font-size:0.96rem; font-weight:700; color:#132A22; line-height:1.1; }
+      .t2 { font-size:0.58rem; color:#7A8F86; text-transform:uppercase;
+        letter-spacing:0.13em; }
+      .study { background:#F4F8F6; border:1px solid #E1EAE6; border-radius:8px;
+        padding:10px 12px; margin:10px 0 6px; }
+      .study-label { font-size:0.55rem; font-weight:700; color:#7A8F86;
+        text-transform:uppercase; letter-spacing:0.12em; }
+      .study-name { font-size:0.84rem; font-weight:700; color:#132A22; }
+      .study-sub { font-size:0.62rem; color:#657A72; }
+
+      .topbar { display:flex; align-items:flex-end; justify-content:space-between;
+        margin:0 0 16px 0; }
+      .crumb { font-size:0.58rem; font-weight:700; color:#7A8F86;
+        text-transform:uppercase; letter-spacing:0.13em; margin-bottom:3px; }
+      .page-title { font-size:1.42rem; font-weight:700; color:#132A22;
+        line-height:1.15; }
+      .page-sub { font-size:0.74rem; color:#657A72; margin-top:2px; }
+      .chip { display:inline-flex; align-items:center; gap:6px;
+        padding:6px 10px; border-radius:6px; font-size:0.60rem; font-weight:700;
+        letter-spacing:0.06em; text-transform:uppercase; }
+      .chip.ok { background:#E7F3EE; color:#0B5F46; border:1px solid #C9E3D8; }
+      .chip.no { background:#FBEAEC; color:#8E2633; border:1px solid #F0C9CE; }
+      .chip.neu { background:#F1F5F3; color:#41524B; border:1px solid #DFE9E4; }
+      .dot { width:6px; height:6px; border-radius:50%; background:currentColor; }
+
+      .kpis { display:grid; grid-template-columns:repeat(4,1fr); gap:12px;
+        margin-bottom:14px; }
+      .kpi { background:#FFFFFF; border:1px solid #DFE9E4; border-radius:10px;
+        padding:13px 16px 14px; }
+      .kpi-label { font-size:0.62rem; font-weight:700; color:#657A72;
+        text-transform:uppercase; letter-spacing:0.07em; }
+      .kpi-value { font-size:1.55rem; font-weight:700; color:#132A22;
+        margin-top:5px; line-height:1.1; }
+      .kpi.red .kpi-value { font-size:1.02rem; color:#8E2633; }
+      .kpi-sub { font-size:0.64rem; color:#7A8F86; margin-top:4px; }
+      .progress { height:4px; background:#EDF3F0; border-radius:2px;
+        margin-top:10px; overflow:hidden; }
+      .progress span { display:block; height:100%; background:#0F7A5A; }
+      .kpi.red .progress span { background:#B23A48; }
+      .legend { display:flex; flex-wrap:wrap; gap:10px 14px;
+        margin:0 0 4px 9px; }
+      .legend span { font-size:0.64rem; color:#657A72;
+        display:inline-flex; align-items:center; gap:5px; }
+      .legend i { width:8px; height:8px; border-radius:2px;
+        display:inline-block; }
+      @media (max-width: 1300px) {
+        .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      }
+      @media (max-width: 1200px) {
+        div[data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
+        div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+          flex: 1 1 46% !important; min-width: 46% !important; }
+        div[data-testid="stHorizontalBlock"]:has(> div[data-testid="stColumn"]:nth-child(2):last-child) > div[data-testid="stColumn"] {
+          flex: 1 1 100% !important; min-width: 100% !important; }
+      }
+
+      .sec-title { font-size:0.70rem; font-weight:700; color:#132A22;
+        text-transform:uppercase; letter-spacing:0.08em;
+        border-left:3px solid #0F7A5A; padding-left:8px; margin:0 0 8px; }
+      .sec-sub { font-size:0.66rem; color:#657A72; padding-left:11px;
         margin:-4px 0 10px; }
-      div[data-testid="stMetric"] { background:#fff; border:1px solid #DDE4EB;
-        border-radius:8px; padding:12px 14px; }
-      div[data-testid="stMetricLabel"] p { color:#5C6B7A; font-size:0.64rem;
-        font-weight:600; text-transform:uppercase; letter-spacing:0.08em; }
-      div[data-testid="stMetricValue"] { font-size:1.20rem; color:#12324B;
+      div[data-testid="stVerticalBlockBorderWrapper"] {
+        background:#FFFFFF; border:1px solid #DFE9E4 !important;
+        border-radius:10px; }
+      div[data-testid="stMetric"] { background:#FFFFFF; border:1px solid #DFE9E4;
+        border-radius:9px; padding:11px 13px; }
+      div[data-testid="stMetricLabel"] p { color:#657A72; font-size:0.62rem;
+        font-weight:600; text-transform:uppercase; letter-spacing:0.07em; }
+      div[data-testid="stMetricValue"] { font-size:1.16rem; color:#132A22;
         font-weight:700; }
-      button[data-baseweb="tab"] { font-weight:600; font-size:0.82rem; }
-      code { color:#12324B !important; background:#EEF3F7 !important;
-        padding:1px 5px; border-radius:4px; }
-      .note { color:#5C6B7A; font-size:0.74rem; }
+
+      section[data-testid="stSidebar"] div[role="radiogroup"] { gap:2px; }
+      section[data-testid="stSidebar"] div[role="radiogroup"] label {
+        padding:8px 10px; border-radius:7px; width:100%; }
+      section[data-testid="stSidebar"] div[role="radiogroup"] label:hover {
+        background:#F4F8F6; }
+      section[data-testid="stSidebar"] div[role="radiogroup"] label:has(input:checked) {
+        background:#E7F3EE; }
+      section[data-testid="stSidebar"] div[role="radiogroup"] label:has(input:checked) p {
+        color:#0B5F46; font-weight:700; }
+      section[data-testid="stSidebar"] div[role="radiogroup"] p {
+        font-size:0.80rem; font-weight:600; color:#41524B; }
+      section[data-testid="stSidebar"] label[data-testid="stRadioOption"] {
+        border-left:3px solid transparent; }
+      section[data-testid="stSidebar"] label[data-testid="stRadioOption"]:has(input:checked) {
+        border-left-color:#0F7A5A; }
+      section[data-testid="stSidebar"] label[data-testid="stRadioOption"] > div > div:first-child {
+        display:none; }
+
       .consort { display:flex; flex-direction:column; gap:3px; align-items:center; }
       .crow { display:flex; gap:8px; width:100%; }
-      .cbox { flex:1; background:#F8FAFC; border:1px solid #DDE4EB;
+      .cbox { flex:1; background:#F8FBFA; border:1px solid #DFE9E4;
         border-radius:8px; padding:8px 10px; text-align:center;
-        font-size:0.66rem; color:#5C6B7A; line-height:1.35; }
-      .cbox b { font-size:1.00rem; color:#12324B; }
-      .cbox.hi { background:#EAF4F2; border-color:#BFE3D6; }
-      .arrow { color:#B8C4D0; font-size:0.95rem; line-height:1; }
-      .pname { font-size:1.05rem; font-weight:700; color:#12324B; }
-      .psub { font-size:0.72rem; color:#5C6B7A; }
+        font-size:0.64rem; color:#657A72; line-height:1.35; }
+      .cbox b { font-size:0.98rem; color:#132A22; }
+      .cbox.hi { background:#E7F3EE; border-color:#C9E3D8; }
+      .arrow { color:#B9C9C2; font-size:0.92rem; line-height:1; }
+      .pname { font-size:1.05rem; font-weight:700; color:#132A22; }
+      .psub { font-size:0.70rem; color:#657A72; }
+      .note { color:#657A72; font-size:0.72rem; }
+      code { color:#0B5F46 !important; background:#F0F6F3 !important;
+        padding:1px 5px; border-radius:4px; }
+      button[data-baseweb="tab"] { font-weight:600; }
       [data-testid="stMain"] { overflow-x:hidden; }
     </style>
     """, unsafe_allow_html=True)
@@ -149,6 +235,7 @@ def table1_df() -> pd.DataFrame:
                 "Arm 0 · ZDV": f"{m0:,.1f} ± {s0:,.1f}",
                 "Arm 1 · ZDV+ddI": f"{m1:,.1f} ± {s1:,.1f}",
                 "SMD": f"{smd:+.2f}",
+                "Balance": "Balanced" if abs(smd) < 0.1 else "Check",
             })
         else:
             p0, p1 = (a[col] == 1).mean(), (b[col] == 1).mean()
@@ -159,6 +246,7 @@ def table1_df() -> pd.DataFrame:
                 "Arm 0 · ZDV": f"{int((a[col] == 1).sum())} ({p0*100:.1f}%)",
                 "Arm 1 · ZDV+ddI": f"{int((b[col] == 1).sum())} ({p1*100:.1f}%)",
                 "SMD": f"{smd:+.2f}",
+                "Balance": "Balanced" if abs(smd) < 0.1 else "Check",
             })
     return pd.DataFrame(rows)
 
@@ -282,17 +370,33 @@ def sec(title: str, sub: str = "") -> None:
         st.markdown(f'<div class="sec-sub">{sub}</div>', unsafe_allow_html=True)
 
 
+def kpi(label: str, value: str, sub: str = "", bar: float | None = None,
+        tone: str = "") -> str:
+    bar_html = (f'<div class="progress"><span style="width:{bar:.1f}%"></span></div>'
+                if bar is not None else "")
+    return (f'<div class="kpi {tone}"><div class="kpi-label">{label}</div>'
+            f'<div class="kpi-value">{value}</div>'
+            f'<div class="kpi-sub">{sub}</div>{bar_html}</div>')
+
+
+def arm_legend() -> None:
+    items = "".join(
+        f'<span><i style="background:{ARM_COLOR[a]}"></i>'
+        f'Arm {a} · {ARM_LABEL[a]}</span>' for a in (0, 1, 2, 3))
+    st.markdown(f'<div class="legend">{items}</div>', unsafe_allow_html=True)
+
+
 def base_layout(fig, height=330):
     fig.update_layout(
         template="plotly_white", height=height,
-        margin=dict(l=10, r=10, t=30, b=10),
-        font=dict(family="Segoe UI, sans-serif", size=11, color=NAVY),
+        margin=dict(l=55, r=18, t=52, b=42),
+        font=dict(family="Segoe UI, sans-serif", size=11, color=INK),
         hoverlabel=dict(font_size=11),
-        legend=dict(orientation="h", y=1.08, x=0, bgcolor="rgba(0,0,0,0)"),
+        legend=dict(orientation="h", y=1.12, x=0, bgcolor="rgba(0,0,0,0)"),
         plot_bgcolor="white",
     )
-    fig.update_xaxes(gridcolor="#E6EBF1", zeroline=False)
-    fig.update_yaxes(gridcolor="#E6EBF1", zeroline=False)
+    fig.update_xaxes(gridcolor="#EDF3F0", zeroline=False)
+    fig.update_yaxes(gridcolor="#EDF3F0", zeroline=False)
     return fig
 
 
@@ -312,7 +416,7 @@ def fig_km_all(show_ci: bool):
                                      line=dict(width=0), showlegend=False,
                                      hoverinfo="skip"))
         fig.add_trace(go.Scatter(
-            x=c["t"], y=c["s"], mode="lines",
+            x=c["t"], y=c["s"], mode="lines", showlegend=False,
             name=f"Arm {arm} · {ARM_LABEL[arm]}",
             line=dict(color=ARM_COLOR[arm], width=2, shape="hv"),
             hovertemplate="%{x:.0f} d · S=%{y:.3f}<extra></extra>"))
@@ -322,7 +426,41 @@ def fig_km_all(show_ci: bool):
                        font=dict(size=10, color=GREY))
     fig.update_xaxes(title="Days since randomisation", range=[0, 1050])
     fig.update_yaxes(title="Survival", range=[0, 1.02])
-    return base_layout(fig, 370)
+    fig = base_layout(fig, 348)
+    fig.update_layout(margin=dict(t=18))
+    return fig
+
+
+def fig_disposition():
+    rows = []
+    for arm in (0, 1, 2, 3):
+        s = full[full.arms == arm]
+        ev = int(s["cens"].sum())
+        rows.append({"arm": f"{arm} · {ARM_LABEL[arm]}", "event": ev,
+                     "censored": len(s) - ev})
+    t = pd.DataFrame(rows)
+    fig = go.Figure()
+    fig.add_trace(go.Bar(
+        y=t["arm"], x=t["event"], orientation="h", name="Event",
+        marker_color=RED, hovertemplate="%{y}<br>events %{x}<extra></extra>"))
+    fig.add_trace(go.Bar(
+        y=t["arm"], x=t["censored"], orientation="h", name="Censored",
+        marker_color="#CFE3DA",
+        hovertemplate="%{y}<br>censored %{x}<extra></extra>"))
+    fig.update_layout(barmode="stack", showlegend=False)
+    fig.update_xaxes(title="Patients", range=[0, 620])
+    fig.update_yaxes(autorange="reversed")
+    fig = base_layout(fig, 300)
+    fig.update_layout(margin=dict(l=78, r=8, t=8, b=32))
+    return fig
+
+
+def disposition_legend() -> None:
+    st.markdown(
+        '<div class="legend">'
+        f'<span><i style="background:{RED}"></i>Event</span>'
+        '<span><i style="background:#CFE3DA"></i>Censored</span>'
+        '</div>', unsafe_allow_html=True)
 
 
 def fig_cd4(p: pd.Series):
@@ -330,10 +468,10 @@ def fig_cd4(p: pd.Series):
     y = [p["cd40"], p["cd420"], None if pd.isna(p["cd496"]) else p["cd496"]]
     fig = go.Figure(go.Scatter(
         x=x, y=y, mode="lines+markers", connectgaps=False,
-        line=dict(color=TEAL, width=2), marker=dict(size=9, color=TEAL),
+        line=dict(color=GREEN, width=2), marker=dict(size=9, color=GREEN),
         hovertemplate="%{x} · CD4 %{y:.0f}<extra></extra>"))
     fig.update_yaxes(title="CD4, cells/mm³", rangemode="tozero")
-    return base_layout(fig, 250)
+    return base_layout(fig, 240)
 
 
 def fig_cd8(p: pd.Series):
@@ -344,7 +482,7 @@ def fig_cd8(p: pd.Series):
         line=dict(color=AMBER, width=2), marker=dict(size=9, color=AMBER),
         hovertemplate="%{x} · CD8 %{y:.0f}<extra></extra>"))
     fig.update_yaxes(title="CD8, cells/mm³", rangemode="tozero")
-    return base_layout(fig, 250)
+    return base_layout(fig, 240)
 
 
 def fig_patient_survival(s0, s1, times):
@@ -355,7 +493,7 @@ def fig_patient_survival(s0, s1, times):
                              hovertemplate="%{x:.0f} d · S=%{y:.3f}<extra></extra>"))
     fig.add_trace(go.Scatter(x=times, y=s1, mode="lines",
                              name="Arm 1 · ZDV+ddI",
-                             line=dict(color=NAVY, width=2),
+                             line=dict(color=GREEN, width=2),
                              hovertemplate="%{x:.0f} d · S=%{y:.3f}<extra></extra>"))
     fig.add_vline(x=HORIZON, line_dash="dash", line_color=GREY)
     fig.add_annotation(x=HORIZON + 10, y=0.03, text="730 d", showarrow=False,
@@ -363,7 +501,7 @@ def fig_patient_survival(s0, s1, times):
                        font=dict(size=10, color=GREY))
     fig.update_xaxes(title="Days since randomisation", range=[0, 1000])
     fig.update_yaxes(title="Predicted survival", range=[0, 1.02])
-    return base_layout(fig, 300)
+    return base_layout(fig, 290)
 
 
 def fig_lcb(eff: float, se: float):
@@ -376,7 +514,7 @@ def fig_lcb(eff: float, se: float):
                              marker=dict(color=RED, size=12),
                              name="validation effect",
                              hovertemplate="τ=%{x:.3f}<extra></extra>"))
-    fig.add_vline(x=0, line_dash="dash", line_color=NAVY)
+    fig.add_vline(x=0, line_dash="dash", line_color=INK)
     fig.update_xaxes(title="Validation effect on 730-day survival",
                      range=[-0.5, 0.5])
     fig.update_yaxes(visible=False, range=[-1, 1])
@@ -389,7 +527,7 @@ def fig_mde():
     if len(t):
         fig.add_trace(go.Scatter(x=t["discovery_support"],
                                  y=t["min_detectable_effect"], mode="lines+markers",
-                                 line=dict(color=NAVY, width=2),
+                                 line=dict(color=GREEN, width=2),
                                  marker=dict(size=7), name="MDE",
                                  hovertemplate="support %{x}<br>MDE %{y:.3f}<extra></extra>"))
         fig.add_hline(y=VAL["effect"], line_dash="dash", line_color=RED,
@@ -397,7 +535,7 @@ def fig_mde():
                       annotation_position="right")
     fig.update_xaxes(title="Discovery support of the rule")
     fig.update_yaxes(title="MDE (80% power)", range=[0, 1.0])
-    return base_layout(fig, 320)
+    return base_layout(fig, 310)
 
 
 def fig_gates():
@@ -407,13 +545,13 @@ def fig_gates():
         fig.add_trace(go.Bar(
             x=t["quintile"], y=t["effect"],
             error_y=dict(type="data", array=1.96 * t["se"], visible=True),
-            marker_color=[RED if i == 5 else NAVY for i in t["quintile"]],
+            marker_color=[RED if i == 5 else GREEN for i in t["quintile"]],
             hovertemplate="Q%{x}<br>effect %{y:.3f}<extra></extra>"))
         fig.add_hline(y=0, line_color=GREY, line_width=1)
     fig.update_xaxes(title="Predicted-benefit quintile (1 = lowest)",
                      tickmode="array", tickvals=[1, 2, 3, 4, 5] if len(t) else None)
     fig.update_yaxes(title="Validation effect")
-    return base_layout(fig, 320)
+    return base_layout(fig, 310)
 
 
 def fig_synth():
@@ -422,25 +560,25 @@ def fig_synth():
     if len(t):
         fig.add_trace(go.Scatter(
             x=t["strength"], y=t["lcb"], mode="lines+markers",
-            line=dict(color=NAVY, width=2),
+            line=dict(color=GREEN, width=2),
             marker=dict(size=10,
-                        color=[TEAL if d == "TREAT" else RED for d in t["decision"]]),
+                        color=[GREEN if d == "TREAT" else RED for d in t["decision"]]),
             text=[f"{d} · LCB {l:+.3f}" for d, l in zip(t["decision"], t["lcb"])],
             hovertemplate="strength %{x}<br>%{text}<extra></extra>"))
         fig.add_hline(y=0, line_color=RED, line_dash="dash")
     fig.update_xaxes(title="Planted effect strength (log-HR)")
     fig.update_yaxes(title="One-sided 95% LCB")
-    return base_layout(fig, 330)
+    return base_layout(fig, 320)
 
 
 def fig_surv_pair(s0, s1):
     fig = go.Figure(go.Bar(
         x=["Arm 0 · ZDV", "Arm 1 · ZDV+ddI"], y=[s0, s1],
-        marker_color=[AMBER, NAVY], text=[f"{s0:.3f}", f"{s1:.3f}"],
+        marker_color=[AMBER, GREEN], text=[f"{s0:.3f}", f"{s1:.3f}"],
         textposition="outside",
         hovertemplate="%{x}<br>S(730)=%{y:.3f}<extra></extra>"))
     fig.update_yaxes(title="Predicted S(730)", range=[0, 1.05])
-    return base_layout(fig, 280)
+    return base_layout(fig, 270)
 
 
 # --------------------------------------------------------------------------- #
@@ -456,29 +594,42 @@ g50 = gates()
 DEFAULTS = {"cd40": 350.0, "cd80": 900.0, "age": 35.0, "wtkg": 75.0,
             "karnof": 95.0}
 BINARY = ("hemo", "homo", "race", "gender", "drugs", "str2", "symptom")
-for k, v in DEFAULTS.items():
-    st.session_state.setdefault(f"wi_{k}", v)
-for k in BINARY:
-    st.session_state.setdefault(f"wi_{k}", False)
 st.session_state.setdefault("pat_sel", 0)
 
+
+def state_slider(k: str, label: str, lo: float, hi: float, step: float,
+                 default: float) -> float:
+    key = f"wi_{k}"
+    if key in st.session_state:
+        return st.slider(label, lo, hi, key=key, step=step)
+    return st.slider(label, lo, hi, value=default, key=key, step=step)
+
+
+def state_toggle(k: str, label: str) -> bool:
+    key = f"wi_{k}"
+    if key in st.session_state:
+        return st.toggle(label, key=key)
+    return st.toggle(label, value=False, key=key)
+
 with st.sidebar:
-    st.markdown('<div class="t1">◈ Clinical console</div>', unsafe_allow_html=True)
-    st.markdown('<div class="t2">CISCaRL · C200-commit</div>', unsafe_allow_html=True)
-    st.divider()
     st.markdown(
-        '<div class="note">'
-        '<b>ACTG 175</b> · Hammer et al., <i>NEJM</i> 1996<br>'
-        '2,139 randomised · 4 arms<br>'
-        'Primary comparison: arms 0/1, n = 1,054<br>'
-        'Endpoint: 730-day survival'
-        '</div>', unsafe_allow_html=True)
+        '<div class="brand"><div class="mark">C</div><div>'
+        '<div class="t1">CISCaRL</div>'
+        '<div class="t2">Clinical trials</div></div></div>',
+        unsafe_allow_html=True)
+    st.markdown(
+        '<div class="study"><div class="study-label">Study</div>'
+        '<div class="study-name">ACTG 175</div>'
+        '<div class="study-sub">Phase III · HIV/AIDS · 4 arms</div></div>',
+        unsafe_allow_html=True)
+    page = st.radio("Navigation", NAV, index=0,
+                    label_visibility="collapsed", key="nav")
     st.divider()
     show_ci = st.toggle("Show 95% CI bands", value=True)
     st.divider()
-    st.markdown('<div class="status no"><span class="dot"></span>'
+    st.markdown('<div class="chip no"><span class="dot"></span>'
                 'real cohort: insufficient</div>', unsafe_allow_html=True)
-    st.markdown('<div class="status ok" style="margin-top:6px;">'
+    st.markdown('<div class="chip ok" style="margin-top:6px;">'
                 '<span class="dot"></span>model bundle loaded</div>',
                 unsafe_allow_html=True)
     st.markdown('<div class="note" style="margin-top:8px;">'
@@ -490,36 +641,77 @@ with st.sidebar:
                 'advice. Predictions are model-based; the trial did not '
                 'certify the subgroup.</div>', unsafe_allow_html=True)
 
+title, subtitle = PAGE_META[page]
 st.markdown(
-    '<div class="bar">'
-    '  <div class="brand"><div class="mark">C</div><div>'
-    '    <div class="t1">CISCaRL Clinical Decision Support</div>'
-    '    <div class="t2">ACTG 175 · HIV/AIDS · support-constrained subgroup analysis</div>'
-    '  </div></div>'
-    '  <div>'
-    '    <span class="status neu"><span class="dot"></span>2,139 randomised</span> '
-    '    <span class="status ok"><span class="dot"></span>model loaded</span>'
-    '  </div>'
-    '</div>', unsafe_allow_html=True)
+    f'<div class="topbar"><div>'
+    f'<div class="crumb">Study / {page}</div>'
+    f'<div class="page-title">{title}</div>'
+    f'<div class="page-sub">{subtitle}</div>'
+    f'</div><div>'
+    f'<span class="chip ok"><span class="dot"></span>model loaded</span> '
+    f'<span class="chip neu"><span class="dot"></span>ACTG 175 · Phase III</span>'
+    f'</div></div>', unsafe_allow_html=True)
 
-t1, t2, t3, t4, t5 = st.tabs(
-    ["1 · Trial", "2 · Patient", "3 · Risk calculator",
-     "4 · Decision", "5 · Simulation"])
 
 # --------------------------------------------------------------------------- #
-# 1 · Trial
+# pages
 # --------------------------------------------------------------------------- #
-with t1:
-    m = st.columns(4)
-    m[0].metric("Randomised", f"{len(full):,}")
-    m[1].metric("Arms", "4", help="0 ZDV · 1 ZDV+ddI · 2 ZDV+ddC · 3 ddI")
-    m[2].metric("Primary comparison", f"{kms['n']:,}",
-                help="Arms 0 and 1; the analysis subset used by the model")
-    m[3].metric("Events (comparison)", f"{kms['events']}",
-                help=f"Arm 0: {kms['events0']} · Arm 1: {kms['events1']}")
+def page_overview():
+    st.markdown('<div class="kpis">' + "".join([
+        kpi("Randomised", f"{len(full):,}", "4 arms · Phase III", 100),
+        kpi("Primary comparison", f"{kms['n']:,}",
+            "arms 0/1 · 49.3% of trial", 49.3),
+        kpi("Events", f"{kms['events']}",
+            f"arm 0: {kms['events0']} · arm 1: {kms['events1']}", 26.9),
+        kpi("Real-data decision", "INSUFFICIENT",
+            f"validation LCB {VAL['lcb']:+.3f}", tone="red"),
+    ]) + "</div>", unsafe_allow_html=True)
+
+    c1, c2 = st.columns([0.63, 0.37])
+    with c1:
+        with st.container(border=True):
+            sec("Kaplan–Meier by randomised arm",
+                "ACTG 175 · all four arms · hover for values · drag to zoom")
+            arm_legend()
+            st.plotly_chart(fig_km_all(show_ci), width="stretch",
+                            config={"displaylogo": False})
+    with c2:
+        with st.container(border=True):
+            sec("Arm disposition", "events vs censored · all four arms")
+            disposition_legend()
+            st.plotly_chart(fig_disposition(), width="stretch",
+                            config={"displaylogo": False})
 
     with st.container(border=True):
-        sec("Trial profile (CONSORT)", "randomisation, arms and analysis partitions")
+        sec("Decision summary", "frozen C200-commit · real ACTG 175")
+        c1, c2 = st.columns([0.45, 0.55])
+        with c1:
+            st.markdown(
+                f"**Selected rule**<br><code>{RULE_TEXT}</code>"
+                f"<br><span class='note'>support {int(b['rule']['support'])} "
+                f"· fallback {b['rule']['fallback']}</span>",
+                unsafe_allow_html=True)
+            st.markdown(
+                f"<div style='margin-top:10px;' class='chip no'>"
+                f"<span class='dot'></span>{VAL['decision']} · LCB "
+                f"{VAL['lcb']:+.3f}</div>", unsafe_allow_html=True)
+        with c2:
+            st.dataframe(pd.DataFrame({
+                "Parameter": ["Randomised", "Primary comparison", "Events",
+                              "Validation effect", "Standard error",
+                              "95% LCB", "Decision"],
+                "Value": [f"{len(full):,}", f"{kms['n']:,}", f"{kms['events']}",
+                          f"{VAL['effect']:+.3f}", f"{VAL['se']:.3f}",
+                          f"{VAL['lcb']:+.3f}", VAL["decision"]],
+            }), hide_index=True, width="stretch")
+    st.caption("The real trial does not certify a subgroup. The same pipeline "
+               "commits when a benefit is planted in the Simulation tab.")
+
+
+def page_cohort():
+    with st.container(border=True):
+        sec("Trial profile (CONSORT)",
+            "randomisation, arms and analysis partitions")
         st.markdown(
             '<div class="consort">'
             '<div class="cbox" style="max-width:340px;"><b>2,139</b><br>randomised</div>'
@@ -538,8 +730,7 @@ with t1:
             '<div class="cbox"><b>527</b><br>discovery · fit + select</div>'
             '<div class="cbox"><b>263</b><br>validation · commit / abstain</div>'
             '<div class="cbox"><b>264</b><br>assessment · held out</div>'
-            '</div>'
-            '</div>', unsafe_allow_html=True)
+            '</div></div>', unsafe_allow_html=True)
         st.caption("Arms 2 and 3 (n = 1,085) are other regimens and are not "
                    "part of the two-arm comparison used by the model.")
 
@@ -552,6 +743,7 @@ with t1:
 
     with st.container(border=True):
         sec("Kaplan–Meier by arm", "hover for values · drag to zoom")
+        arm_legend()
         st.plotly_chart(fig_km_all(show_ci), width="stretch",
                         config={"displaylogo": False})
         st.markdown('<div class="note"><b>Number at risk</b> '
@@ -563,8 +755,7 @@ with t1:
     c[0].metric("HR (arm 1 vs 0)", f"{kms['hr']:.2f}",
                 help=f"95% CI {kms['lo']:.2f}–{kms['hi']:.2f}")
     c[1].metric("S(730) arm 0 / 1", f"{kms['s0']:.3f} / {kms['s1']:.3f}")
-    c[2].metric("Log-rank p (0 vs 1)", "< 0.001",
-                help=f"p = {kms['p']:.2e}")
+    c[2].metric("Log-rank p (0 vs 1)", "< 0.001", help=f"p = {kms['p']:.2e}")
     c[3].metric("4-arm log-rank p", "< 0.001" if kms["p4"] < 0.001
                 else f"{kms['p4']:.3f}")
     st.caption("Data: ACTG 175 (AIDS Clinical Trials Group 175), Hammer SM "
@@ -572,10 +763,8 @@ with t1:
                "Public individual-patient data distributed with the "
                "speff2trial R package; 2,139 randomised, four arms.")
 
-# --------------------------------------------------------------------------- #
-# 2 · Patient
-# --------------------------------------------------------------------------- #
-with t2:
+
+def page_patient():
     options = list(range(len(d)))
     sel = st.selectbox(
         "Patient record", options, key="pat_sel",
@@ -602,7 +791,7 @@ with t2:
             label = "inside selected rule" if in_rule else "outside selected rule"
             st.markdown(
                 f'<div style="text-align:right;">'
-                f'<span class="status {chip}"><span class="dot"></span>'
+                f'<span class="chip {chip}"><span class="dot"></span>'
                 f'{label}</span></div>', unsafe_allow_html=True)
 
     q = st.columns(6)
@@ -662,16 +851,13 @@ with t2:
 
     with st.container(border=True):
         sec("History and baseline flags", "yes / no")
-        vals = [("yes" if p[c] == 1 else "no",) for _, c in FLAGS]
         st.dataframe(pd.DataFrame({
             "History": [n for n, _ in FLAGS],
-            "Value": [v[0] for v in vals],
+            "Value": ["yes" if p[c] == 1 else "no" for _, c in FLAGS],
         }), hide_index=True, width="stretch")
 
-# --------------------------------------------------------------------------- #
-# 3 · Risk calculator
-# --------------------------------------------------------------------------- #
-with t3:
+
+def page_calculator():
     st.markdown('<div class="note">Live inference from the saved bundle. '
                 'Move a covariate and the prediction updates. The subgroup '
                 'decision itself remains INSUFFICIENT on the real trial.</div>',
@@ -690,18 +876,18 @@ with t3:
                 for k in BINARY:
                     st.session_state[f"wi_{k}"] = bool(d.loc[seed, k])
                 st.rerun()
-            st.slider("cd40 · baseline CD4", 0.0, 1200.0, key="wi_cd40", step=5.0)
-            st.slider("cd80 · baseline CD8", 0.0, 5100.0, key="wi_cd80", step=10.0)
-            st.slider("age · years", 10.0, 70.0, key="wi_age", step=1.0)
-            st.slider("wtkg · kg", 30.0, 165.0, key="wi_wtkg", step=0.5)
-            st.slider("karnof · score", 60.0, 100.0, key="wi_karnof", step=5.0)
-            st.toggle("homo · homosexual contact", key="wi_homo")
-            st.toggle("hemo · haemophilia", key="wi_hemo")
-            st.toggle("drugs · IV drug use", key="wi_drugs")
-            st.toggle("race · non-white", key="wi_race")
-            st.toggle("gender · male", key="wi_gender")
-            st.toggle("symptom · symptomatic", key="wi_symptom")
-            st.toggle("str2 · stratum 2", key="wi_str2")
+            state_slider("cd40", "cd40 · baseline CD4", 0.0, 1200.0, 5.0, 350.0)
+            state_slider("cd80", "cd80 · baseline CD8", 0.0, 5100.0, 10.0, 900.0)
+            state_slider("age", "age · years", 10.0, 70.0, 1.0, 35.0)
+            state_slider("wtkg", "wtkg · kg", 30.0, 165.0, 0.5, 75.0)
+            state_slider("karnof", "karnof · score", 60.0, 100.0, 5.0, 95.0)
+            state_toggle("homo", "homo · homosexual contact")
+            state_toggle("hemo", "hemo · haemophilia")
+            state_toggle("drugs", "drugs · IV drug use")
+            state_toggle("race", "race · non-white")
+            state_toggle("gender", "gender · male")
+            state_toggle("symptom", "symptom · symptomatic")
+            state_toggle("str2", "str2 · stratum 2")
 
     vec = np.array([float(st.session_state[f"wi_{c}"]) for c in COV], float)
     z = (vec - MU) / SD
@@ -738,12 +924,10 @@ with t3:
                          "pass": "✓" if ok else "✗"})
         st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
 
-# --------------------------------------------------------------------------- #
-# 4 · Decision
-# --------------------------------------------------------------------------- #
-with t4:
+
+def page_decision():
     with st.container(border=True):
-        st.markdown('<span class="status no"><span class="dot"></span>'
+        st.markdown('<span class="chip no"><span class="dot"></span>'
                     'real ACTG175 · decision: insufficient</span>',
                     unsafe_allow_html=True)
         st.markdown(
@@ -801,58 +985,70 @@ with t4:
                       f"{VAL['lcb']:+.3f}", VAL["decision"]],
         }), hide_index=True, width="stretch")
 
-# --------------------------------------------------------------------------- #
-# 5 · Simulation
-# --------------------------------------------------------------------------- #
-with t5:
+
+def page_simulation():
     st.markdown(
         '<div style="background:#FDF1DC;border:1px solid #F0DCB4;border-radius:8px;'
-        'padding:10px 14px;margin-bottom:12px;color:#8A5A10;font-size:0.82rem;">'
+        'padding:10px 14px;margin-bottom:12px;color:#8A5A10;font-size:0.80rem;">'
         '<b>SIMULATION.</b> Outcomes are generated on the real ACTG175 '
         'covariates. These are not trial data and not evidence about ZDV+ddI.'
         '</div>', unsafe_allow_html=True)
     if syn.empty:
         st.info("Run `py -3.13 demo_synthetic_c200.py` first.")
-    else:
-        s = st.select_slider(
-            "Planted effect strength (log-HR inside the subgroup)",
-            options=syn["strength"].tolist(),
-            value=0.6 if 0.6 in syn["strength"].tolist() else syn["strength"].max())
-        row = syn.loc[syn["strength"] == s].iloc[0]
-        treat = row["decision"] == "TREAT"
-        st.markdown(
-            f'<div style="display:flex;gap:10px;align-items:center;margin:6px 0 12px;">'
-            f'<span class="status {"ok" if treat else "no"}" style="font-size:0.85rem;">'
-            f'<span class="dot"></span>{row["decision"]}</span>'
-            f'<span class="status sim">HR ≈ {np.exp(-s):.2f}</span></div>',
-            unsafe_allow_html=True)
-        k = st.columns(4)
-        k[0].metric("Effect (validation)", f"{row['validation_effect']:+.3f}")
-        k[1].metric("SE", f"{row['validation_se']:.3f}")
-        k[2].metric("95% LCB", f"{row['lcb']:+.3f}")
-        k[3].metric("Support", f"{int(row['support'])}")
-        c1, c2 = st.columns([0.52, 0.48])
-        with c1:
-            with st.container(border=True):
-                sec("Decision across planted strengths")
-                st.plotly_chart(fig_synth(), width="stretch",
-                                config={"displaylogo": False})
-        with c2:
-            with st.container(border=True):
-                sec("Discovered rule", "raw units")
-                st.markdown(f"<code>{row['rule']}</code>", unsafe_allow_html=True)
-                st.markdown(
-                    f"- purity **{row['purity']:.2f}** · recall "
-                    f"**{row['recall']:.2f}**\n"
-                    f"- true effect, validation "
-                    f"**{row['true_validation_effect']:+.3f}**\n"
-                    f"- true effect, assessment "
-                    f"**{row['true_assessment_effect']:+.3f}**")
-                st.caption("Split-first design: no patient copy crosses a split.")
-        st.dataframe(
-            syn[["strength", "validation_effect", "validation_se", "lcb",
-                 "decision", "support", "purity", "recall"]].round(3),
-            hide_index=True, width="stretch")
+        return
+    s = st.select_slider(
+        "Planted effect strength (log-HR inside the subgroup)",
+        options=syn["strength"].tolist(),
+        value=0.6 if 0.6 in syn["strength"].tolist() else syn["strength"].max())
+    row = syn.loc[syn["strength"] == s].iloc[0]
+    treat = row["decision"] == "TREAT"
+    st.markdown(
+        f'<div style="display:flex;gap:10px;align-items:center;margin:6px 0 12px;">'
+        f'<span class="chip {"ok" if treat else "no"}" style="font-size:0.80rem;">'
+        f'<span class="dot"></span>{row["decision"]}</span>'
+        f'<span class="chip neu">HR ≈ {np.exp(-s):.2f}</span></div>',
+        unsafe_allow_html=True)
+    k = st.columns(4)
+    k[0].metric("Effect (validation)", f"{row['validation_effect']:+.3f}")
+    k[1].metric("SE", f"{row['validation_se']:.3f}")
+    k[2].metric("95% LCB", f"{row['lcb']:+.3f}")
+    k[3].metric("Support", f"{int(row['support'])}")
+    c1, c2 = st.columns([0.52, 0.48])
+    with c1:
+        with st.container(border=True):
+            sec("Decision across planted strengths")
+            st.plotly_chart(fig_synth(), width="stretch",
+                            config={"displaylogo": False})
+    with c2:
+        with st.container(border=True):
+            sec("Discovered rule", "raw units")
+            st.markdown(f"<code>{row['rule']}</code>", unsafe_allow_html=True)
+            st.markdown(
+                f"- purity **{row['purity']:.2f}** · recall "
+                f"**{row['recall']:.2f}**\n"
+                f"- true effect, validation "
+                f"**{row['true_validation_effect']:+.3f}**\n"
+                f"- true effect, assessment "
+                f"**{row['true_assessment_effect']:+.3f}**")
+            st.caption("Split-first design: no patient copy crosses a split.")
+    st.dataframe(
+        syn[["strength", "validation_effect", "validation_se", "lcb",
+             "decision", "support", "purity", "recall"]].round(3),
+        hide_index=True, width="stretch")
+
+
+if page == "Overview":
+    page_overview()
+elif page == "Cohort":
+    page_cohort()
+elif page == "Patient":
+    page_patient()
+elif page == "Risk calculator":
+    page_calculator()
+elif page == "Decision":
+    page_decision()
+else:
+    page_simulation()
 
 st.markdown('<div class="note" style="margin-top:18px;text-align:center;">'
             'CISCaRL · C200-commit · live inference from '

@@ -101,17 +101,21 @@ its numbers are reproduced by the gates and checked against
 
 ## Demo
 
-`demo/app.py` is a Streamlit clinical console with five tabs:
+`demo/app.py` is a Streamlit clinical-trial console in a Vireo-style layout:
+left study navigation, green KPI strip, wide Kaplan–Meier, arm disposition and
+a study table. Six pages:
 
-1. **Trial** — CONSORT flow for the 2,139 randomised / four arms, Table 1 with
+1. **Overview** — KPI strip, four-arm Kaplan–Meier, arm disposition and the
+   decision summary.
+2. **Cohort** — CONSORT flow for the 2,139 randomised / four arms, Table 1 with
    standardised mean differences for arms 0/1, and Kaplan–Meier with a
    number-at-risk table.
-2. **Patient** — one record with baseline, week-20 and week-96 CD4, CD8,
+3. **Patient** — one record with baseline, week-20 and week-96 CD4, CD8,
    predicted survival and rule status.
-3. **Risk calculator** — live inference from the saved bundle on all 12
+4. **Risk calculator** — live inference from the saved bundle on all 12
    covariates.
-4. **Decision** — validation LCB, MDE and GATES.
-5. **Simulation** — the planted-effect scan (SIMULATION, not trial evidence).
+5. **Decision** — validation LCB, MDE and GATES.
+6. **Simulation** — the planted-effect scan (SIMULATION, not trial evidence).
 
 ```bash
 py -3.13 -m streamlit run demo/app.py --server.port 8790
