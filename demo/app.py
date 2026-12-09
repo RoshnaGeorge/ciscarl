@@ -1,11 +1,9 @@
-"""CISCaRL demonstration console.
+"""CISCaRL interactive demonstration console.
 
-Four screens, built for a viva:
-  1. Overview      — the cohort and the real ACTG175 decision
-  2. Survival      — KM curves, CI, risk groups
-  3. Decision      — why the real data abstains (LCB arithmetic)
-  4. Synthetic     — the commit path firing on simulated outcomes
-                     (clearly labelled SIMULATION, separate from trial evidence)
+Interactive version:
+  * loads the trained bundle (joblib) and runs live inference
+  * Plotly charts with hover, zoom and toggles
+  * a what-if explorer: move covariates, see psi and survival change
 
 Run from the repository root:
     py -3.13 -m streamlit run demo/app.py --server.port 8790
@@ -14,11 +12,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
+import joblib
 import numpy as np
 import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 from lifelines import CoxPHFitter, KaplanMeierFitter
 from lifelines.statistics import logrank_test
@@ -27,25 +24,23 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 DATA = ROOT / "ACTG175.csv"
 RES = ROOT / "results"
-CACHE = ROOT / "dashboard" / "data"
+BUNDLE = ROOT / "models" / "c200_commit_bundle.pkl"
+
+NAVY, TEAL, AMBER, RED, GREY = "#12324B", "#2C7A7B", "#B7791F", "#B23A48", "#5C6B7A"
 HORIZON = 730.0
-RULE = "cd40 ≤ 407.5  &  wtkg > 71.0  &  homo ≤ 0.5"
+RULE_TEXT = "cd40 ≤ 407.5  &  wtkg > 71.0  &  homo ≤ 0.5"
 
-NAVY, TEAL, AMBER, RED = "#12324B", "#2C7A7B", "#B7791F", "#B23A48"
-INK, MUTED, GRID = "#16232F", "#5C6B7A", "#E3E8EE"
-
-st.set_page_config(page_title="CISCaRL · Demo Console", page_icon="◈",
-                   layout="wide", initial_sidebar_state="collapsed")
+st.set_page_config(page_title="CISCaRL · Interactive Demo", page_icon="◈",
+                   layout="wide", initial_sidebar_state="expanded")
 
 st.markdown(
     """
     <style>
       .stApp { background:#F4F7F9; }
-      .block-container { padding-top:1.0rem; padding-bottom:2rem; max-width:1500px; }
-      h1,h2,h3,h4 { color:#16232F; }
-      .bar { display:grid; grid-template-columns:1fr auto; align-items:center;
-        gap:10px; background:#FFFFFF; border:1px solid #DDE4EB;
-        border-radius:10px; padding:14px 20px; margin-bottom:16px; }
+      .block-container { padding-top:1.0rem; padding-bottom:2rem; max-width:1600px; }
+      .bar { display:flex; align-items:center; justify-content:space-between;
+        background:#fff; border:1px solid #DDE4EB; border-radius:10px;
+        padding:14px 20px; margin-bottom:14px; }
       .mark { width:38px; height:38px; border-radius:8px; background:#12324B;
         color:#fff; display:flex; align-items:center; justify-content:center;
         font-weight:700; font-size:18px; }
@@ -69,9 +64,9 @@ st.markdown(
         border-radius:8px; padding:12px 14px; }
       div[data-testid="stMetricLabel"] p { color:#5C6B7A; font-size:0.64rem;
         font-weight:600; text-transform:uppercase; letter-spacing:0.08em; }
-      div[data-testid="stMetricValue"] { font-size:1.25rem; color:#12324B;
+      div[data-testid="stMetricValue"] { font-size:1.22rem; color:#12324B;
         font-weight:700; }
-      button[data-baseweb="tab"] { font-weight:600; font-size:0.86rem; }
+      button[data-baseweb="tab"] { font-weight:600; font-size:0.85rem; }
       code { color:#12324B !important; background:#EEF3F7 !important;
         padding:1px 5px; border-radius:4px; }
       .note { color:#5C6B7A; font-size:0.74rem; }
@@ -81,7 +76,7 @@ st.markdown(
 
 
 # --------------------------------------------------------------------------- #
-# data
+# data / model
 # --------------------------------------------------------------------------- #
 @st.cache_data(show_spinner=False)
 def cohort() -> pd.DataFrame:
@@ -101,35 +96,48 @@ def scan() -> pd.DataFrame:
 
 
 @st.cache_data(show_spinner=False)
-def survival():
+def gates() -> pd.DataFrame:
+    p = RES / "gate50_gates.csv"
+    return pd.read_csv(p) if p.exists() else pd.DataFrame()
+
+
+@st.cache_data(show_spinner=False)
+def power() -> pd.DataFrame:
+    p = RES / "gate49_power.csv"
+    return pd.read_csv(p) if p.exists() else pd.DataFrame()
+
+
+@st.cache_resource(show_spinner=False)
+def bundle():
+    return joblib.load(BUNDLE)
+
+
+@st.cache_data(show_spinner=False)
+def km_curves():
     d = cohort()
     out = {}
     for arm in (0, 1):
         s = d[d["arms"] == arm]
-        k = KaplanMeierFitter(label=f"Arm {arm}")
-        k.fit(s["days"], s["cens"])
-        out[arm] = k
+        k = KaplanMeierFitter().fit(s["days"], s["cens"])
+        out[arm] = (k.survival_function_, k.confidence_interval_)
     return out
 
 
 @st.cache_data(show_spinner=False)
-def metrics() -> dict:
+def km_stats():
     d = cohort()
-    km = survival()
-    cph = CoxPHFitter().fit(d[["days", "cens", "arms"]], "days", "cens")
     lr = logrank_test(d.loc[d.arms == 0, "days"], d.loc[d.arms == 1, "days"],
                       event_observed_A=d.loc[d.arms == 0, "cens"],
                       event_observed_B=d.loc[d.arms == 1, "cens"])
-    return {
-        "n": len(d),
-        "events": int(d["cens"].sum()),
-        "s730_0": float(km[0].predict(HORIZON)),
-        "s730_1": float(km[1].predict(HORIZON)),
-        "hr": float(np.exp(cph.params_["arms"])),
-        "hr_lo": float(np.exp(cph.confidence_intervals_.loc["arms"].iloc[0])),
-        "hr_hi": float(np.exp(cph.confidence_intervals_.loc["arms"].iloc[1])),
-        "p": float(lr.p_value),
-    }
+    cph = CoxPHFitter().fit(d[["days", "cens", "arms"]], "days", "cens")
+    km = km_curves()
+    s0 = float(km[0][0].asof(HORIZON).iloc[0])
+    s1 = float(km[1][0].asof(HORIZON).iloc[0])
+    return {"hr": float(np.exp(cph.params_["arms"])),
+            "lo": float(np.exp(cph.confidence_intervals_.loc["arms"].iloc[0])),
+            "hi": float(np.exp(cph.confidence_intervals_.loc["arms"].iloc[1])),
+            "p": float(lr.p_value), "s0": s0, "s1": s1,
+            "events": int(d["cens"].sum()), "n": len(d)}
 
 
 def sec(title: str, sub: str = "") -> None:
@@ -138,142 +146,209 @@ def sec(title: str, sub: str = "") -> None:
         st.markdown(f'<div class="sec-sub">{sub}</div>', unsafe_allow_html=True)
 
 
-def style(ax):
-    for s in ("top", "right"):
-        ax.spines[s].set_visible(False)
-    for s in ("left", "bottom"):
-        ax.spines[s].set_color("#D5DBE4")
-    ax.tick_params(colors=MUTED, labelsize=8)
-    ax.grid(axis="y", color=GRID, lw=0.8)
-    ax.set_axisbelow(True)
-
-
-def fig_km() -> plt.Figure:
-    km = survival()
-    fig, ax = plt.subplots(figsize=(4.6, 3.2))
-    for arm, col in ((0, AMBER), (1, NAVY)):
-        f = km[arm].survival_function_
-        ax.step(f.index, f.iloc[:, 0], where="post", lw=2.0, color=col,
-                label=f"Arm {arm}")
-    ax.axvline(HORIZON, color=MUTED, ls="--", lw=1)
-    ax.set_xlim(0, 1050)
-    ax.set_ylim(0, 1.02)
-    ax.set_xlabel("Days", fontsize=8.5, color=MUTED)
-    ax.set_ylabel("Survival", fontsize=8.5, color=MUTED)
-    ax.legend(frameon=False, fontsize=7.5)
-    style(ax)
-    fig.tight_layout()
+def base_layout(fig, height=320):
+    fig.update_layout(
+        template="plotly_white", height=height,
+        margin=dict(l=10, r=10, t=30, b=10),
+        font=dict(family="Segoe UI, sans-serif", size=11, color=NAVY),
+        hoverlabel=dict(font_size=11),
+        legend=dict(orientation="h", y=1.08, x=0, bgcolor="rgba(0,0,0,0)"),
+        plot_bgcolor="white",
+    )
+    fig.update_xaxes(gridcolor="#E6EBF1", zeroline=False)
+    fig.update_yaxes(gridcolor="#E6EBF1", zeroline=False)
     return fig
 
 
-def fig_ci(arm: int) -> plt.Figure:
-    km = survival()[arm]
-    f, ci = km.survival_function_, km.confidence_interval_
-    col = NAVY if arm == 1 else AMBER
-    fig, ax = plt.subplots(figsize=(4.6, 3.2))
-    ax.fill_between(ci.index, ci.iloc[:, 0], ci.iloc[:, 1], step="post",
-                    color=col, alpha=0.18, linewidth=0, label="95% CI")
-    ax.step(f.index, f.iloc[:, 0], where="post", lw=2.0, color=col,
-            label=f"Arm {arm}")
-    ax.axvline(HORIZON, color=MUTED, ls="--", lw=1)
-    ax.set_xlim(0, 1050)
-    ax.set_ylim(0, 1.02)
-    ax.set_xlabel("Days", fontsize=8.5, color=MUTED)
-    ax.legend(frameon=False, fontsize=7.5)
-    style(ax)
-    fig.tight_layout()
-    return fig
+def fig_km(show_ci: bool):
+    km = km_curves()
+    fig = go.Figure()
+    for arm, col, lab, fill in ((0, AMBER, "Arm 0 · ZDV", "rgba(183,121,31,0.15)"),
+                                (1, NAVY, "Arm 1 · ZDV+ddI", "rgba(18,50,75,0.15)")):
+        f, ci = km[arm]
+        if show_ci:
+            fig.add_trace(go.Scatter(x=list(ci.index) + list(ci.index)[::-1],
+                                     y=list(ci.iloc[:, 1]) + list(ci.iloc[:, 0])[::-1],
+                                     fill="toself", fillcolor=fill,
+                                     line=dict(width=0), showlegend=False,
+                                     hoverinfo="skip"))
+        fig.add_trace(go.Scatter(x=f.index, y=f.iloc[:, 0], mode="lines",
+                                 name=lab, line=dict(color=col, width=2,
+                                                     shape="hv"),
+                                 hovertemplate="%{x:.0f} d · S=%{y:.3f}<extra></extra>"))
+    fig.add_vline(x=HORIZON, line_dash="dash", line_color=GREY,
+                  annotation_text="730 d", annotation_position="top")
+    fig.update_xaxes(title="Days since randomisation", range=[0, 1050])
+    fig.update_yaxes(title="Survival", range=[0, 1.02])
+    return base_layout(fig, 360)
 
 
-def fig_risk() -> plt.Figure:
+def fig_risk():
     d = cohort()
     rows = []
     for g in ["Low risk", "Medium risk", "High risk"]:
         s = d[d["risk"] == g]
         k = KaplanMeierFitter().fit(s["days"], s["cens"])
         rows.append((g, float(k.predict(HORIZON)), len(s)))
-    fig, ax = plt.subplots(figsize=(4.6, 3.2))
-    bars = ax.bar([r[0] for r in rows], [r[1] for r in rows],
-                  color=[TEAL, AMBER, RED], width=0.55)
-    for b, (_, v, n) in zip(bars, rows):
-        ax.text(b.get_x() + b.get_width() / 2, v + 0.02, f"{v:.3f}",
-                ha="center", fontsize=9, color=INK)
-        ax.text(b.get_x() + b.get_width() / 2, 0.04, f"n={n}",
-                ha="center", fontsize=7.5, color="white")
-    ax.set_ylim(0, 1.0)
-    ax.set_ylabel("S(730)", fontsize=8.5, color=MUTED)
-    ax.set_xlabel("Baseline CD4 tertile", fontsize=8.5, color=MUTED)
-    style(ax)
-    fig.tight_layout()
-    return fig
+    fig = go.Figure(go.Bar(
+        x=[r[0] for r in rows], y=[r[1] for r in rows],
+        marker_color=[TEAL, AMBER, RED],
+        text=[f"{r[1]:.3f}<br>n={r[2]}" for r in rows],
+        textposition="outside",
+        hovertemplate="%{x}<br>S(730)=%{y:.3f}<extra></extra>"))
+    fig.update_yaxes(title="S(730)", range=[0, 1.05])
+    return base_layout(fig, 330)
 
 
-def fig_interval(row: pd.Series) -> plt.Figure:
-    eff, se = float(row["validation_effect"]), float(row["validation_se"])
+def fig_lcb():
+    eff, se = 0.116, 0.222
     lo, hi = eff - 1.645 * se, eff + 1.645 * se
-    fig, ax = plt.subplots(figsize=(4.6, 1.6))
-    col = TEAL if row["decision"] == "TREAT" else RED
-    ax.hlines(0, min(lo, -0.02), max(hi, 0.02), color=GRID, lw=8)
-    ax.plot([lo, hi], [0, 0], color=col, lw=3)
-    ax.plot([eff], [0], "o", color=col, ms=8)
-    ax.text(eff, 0.22, f"τ {eff:+.3f}", ha="center", fontsize=9, color=INK)
-    ax.text(lo, -0.28, f"LCB {lo:+.3f}", ha="left", fontsize=7.5, color=MUTED)
-    ax.text(hi, -0.28, f"UCB {hi:+.3f}", ha="right", fontsize=7.5, color=MUTED)
-    ax.axvline(0, color=INK, lw=1, ls="--")
-    ax.set_ylim(-0.45, 0.45)
-    ax.set_yticks([])
-    ax.set_xlabel("Validation effect on 730-day survival", fontsize=8.5,
-                  color=MUTED)
-    for s in ("top", "right", "left"):
-        ax.spines[s].set_visible(False)
-    fig.tight_layout()
-    return fig
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=[lo, hi], y=[0, 0], mode="lines",
+                             line=dict(color=RED, width=6), showlegend=False,
+                             hovertemplate="%{x:.3f}<extra></extra>"))
+    fig.add_trace(go.Scatter(x=[eff], y=[0], mode="markers",
+                             marker=dict(color=RED, size=12),
+                             name="validation effect",
+                             hovertemplate="τ=%{x:.3f}<extra></extra>"))
+    fig.add_vline(x=0, line_dash="dash", line_color=NAVY)
+    fig.update_xaxes(title="Validation effect on 730-day survival",
+                     range=[-0.5, 0.5])
+    fig.update_yaxes(visible=False, range=[-1, 1])
+    return base_layout(fig, 190)
 
 
+def fig_mde():
+    t = power()
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=t["discovery_support"],
+                             y=t["min_detectable_effect"], mode="lines+markers",
+                             line=dict(color=NAVY, width=2),
+                             marker=dict(size=7),
+                             name="MDE",
+                             hovertemplate="support %{x}<br>MDE %{y:.3f}<extra></extra>"))
+    fig.add_hline(y=0.116, line_dash="dash", line_color=RED,
+                  annotation_text="observed 0.116", annotation_position="right")
+    fig.update_xaxes(title="Discovery support of the rule")
+    fig.update_yaxes(title="MDE (80% power)", range=[0, 1.0])
+    return base_layout(fig, 330)
+
+
+def fig_gates():
+    t = gates()
+    fig = go.Figure(go.Bar(
+        x=t["quintile"], y=t["effect"],
+        error_y=dict(type="data", array=1.96 * t["se"], visible=True),
+        marker_color=[RED if i == 5 else NAVY for i in t["quintile"]],
+        hovertemplate="Q%{x}<br>effect %{y:.3f}<extra></extra>"))
+    fig.add_hline(y=0, line_color=GREY, line_width=1)
+    fig.update_xaxes(title="Predicted-benefit quintile (1 = lowest)",
+                     tickmode="array", tickvals=t["quintile"])
+    fig.update_yaxes(title="Validation effect")
+    return base_layout(fig, 340)
+
+
+def fig_synth():
+    t = scan()
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(
+        x=t["strength"], y=t["lcb"], mode="lines+markers",
+        line=dict(color=NAVY, width=2),
+        marker=dict(size=10,
+                    color=[TEAL if d == "TREAT" else RED for d in t["decision"]]),
+        text=[f"{d} · LCB {l:+.3f}" for d, l in zip(t["decision"], t["lcb"])],
+        hovertemplate="strength %{x}<br>%{text}<extra></extra>"))
+    fig.add_hline(y=0, line_color=RED, line_dash="dash")
+    fig.update_xaxes(title="Planted effect strength (log-HR)")
+    fig.update_yaxes(title="One-sided 95% LCB")
+    return base_layout(fig, 340)
+
+
+def fig_surv_pair(s0, s1):
+    fig = go.Figure(go.Bar(
+        x=["Arm 0 · ZDV", "Arm 1 · ZDV+ddI"], y=[s0, s1],
+        marker_color=[AMBER, NAVY], text=[f"{s0:.3f}", f"{s1:.3f}"],
+        textposition="outside",
+        hovertemplate="%{x}<br>S(730)=%{y:.3f}<extra></extra>"))
+    fig.update_yaxes(title="Predicted S(730)", range=[0, 1.05])
+    return base_layout(fig, 300)
+
+
+# --------------------------------------------------------------------------- #
+# state
+# --------------------------------------------------------------------------- #
 d = cohort()
-km = metrics()
+kms = km_stats()
 syn = scan()
+g50 = gates()
+b = bundle()
+COV = b["features"]
+MU, SD = b["standardisation"]["mu"], b["standardisation"]["sd"]
+RULE = b["rule"]["conditions"]
 
-# header
+DEFAULTS = {"cd40": 350.0, "cd80": 900.0, "age": 35.0, "wtkg": 75.0,
+            "karnof": 95.0}
+for k, v in DEFAULTS.items():
+    st.session_state.setdefault(f"wi_{k}", v)
+for k in ("homo", "race", "drugs", "symptom", "hemo", "gender", "str2"):
+    st.session_state.setdefault(f"wi_{k}", False)
+
+with st.sidebar:
+    st.markdown('<div class="t1">◈ Interactive demo</div>', unsafe_allow_html=True)
+    st.markdown('<div class="t2">CISCaRL · C200-commit</div>', unsafe_allow_html=True)
+    st.divider()
+    pat = st.selectbox("Seed what-if from patient", np.arange(len(d)),
+                       format_func=lambda i: f"#{i+1} · arm {int(d.loc[i,'arms'])}")
+    if st.button("Load patient into what-if", width="stretch"):
+        for c in DEFAULTS:
+            st.session_state[f"wi_{c}"] = float(d.loc[pat, c])
+        for c in ("homo", "race", "drugs", "symptom", "hemo", "gender", "str2"):
+            st.session_state[f"wi_{c}"] = bool(d.loc[pat, c])
+        st.rerun()
+    st.divider()
+    show_ci = st.toggle("Show 95% CI bands", value=True)
+    st.divider()
+    st.markdown(
+        '<div class="status no"><span class="dot"></span>'
+        'real cohort: insufficient</div>', unsafe_allow_html=True)
+    st.markdown('<div class="note" style="margin-top:6px;">Model bundle loaded from '
+                '<code>models/c200_commit_bundle.pkl</code></div>',
+                unsafe_allow_html=True)
+
 st.markdown(
     '<div class="bar">'
     '  <div class="brand"><div class="mark">C</div><div>'
-    '    <div class="t1">CISCaRL · Demonstration Console</div>'
-    '    <div class="t2">Support-constrained survival subgroup discovery · ACTG 175</div>'
+    '    <div class="t1">CISCaRL · Interactive Demonstration</div>'
+    '    <div class="t2">Support-constrained subgroup discovery · ACTG 175</div>'
     '  </div></div>'
-    '  <div><span class="status no"><span class="dot"></span>'
-    '  real cohort: insufficient</span></div>'
+    '  <div><span class="status ok"><span class="dot"></span>model loaded</span></div>'
     '</div>', unsafe_allow_html=True)
 
-tab1, tab2, tab3, tab4 = st.tabs(
-    ["1 · Overview", "2 · Survival", "3 · Decision", "4 · Synthetic demo"])
+t1, t2, t3, t4, t5 = st.tabs(
+    ["1 · Overview", "2 · Survival", "3 · Decision", "4 · What-if", "5 · Synthetic"])
 
 # --------------------------------------------------------------------------- #
-with tab1:
+with t1:
     m = st.columns(4)
-    m[0].metric("Patients", f"{km['n']:,}", help="Arms 0 and 1")
-    m[1].metric("Events", f"{km['events']}", help="Composite endpoint")
+    m[0].metric("Patients", f"{kms['n']:,}")
+    m[1].metric("Events", f"{kms['events']}")
     m[2].metric("Rule patients", f"{int(d['in_rule'].sum())}",
-                help="cd40 ≤ 407.5 & wtkg > 71 & homo ≤ 0.5")
-    m[3].metric("Real-data decision", "INSUFFICIENT", help="Validation LCB −0.250")
-
+                help="All 1,054 patients matching the rule; discovery support is 61")
+    m[3].metric("Decision", "INSUFFICIENT",
+                help="Validation LCB −0.250 < 0, so the model abstains")
     with st.container(border=True):
-        sec("What this console shows",
-            "two questions, two answers")
+        sec("Two questions, two answers")
         st.markdown(
-            "1. **Does the real trial support a subgroup claim?** No. The "
-            "validation lower bound is below zero, so C200-commit abstains.\n"
-            "2. **Does the same pipeline commit when a real effect exists?** "
-            "Yes — on simulated outcomes built on the ACTG175 covariates, the "
-            "commit path fires and the rule it recovers is close to the planted "
-            "truth.\n\n"
-            "Tab 3 explains the abstention; tab 4 is the **simulation**, "
-            "labelled as such and kept separate from trial evidence.")
-
+            "1. **Does the real trial support a subgroup?** No — validation LCB "
+            "−0.250, so the model abstains.\n"
+            "2. **Does the same pipeline commit when an effect exists?** Yes — "
+            "on simulated outcomes built on the ACTG175 covariates (tab 5).\n\n"
+            "Tab 3 explains the abstention, tab 4 runs the model live, tab 5 is "
+            "the simulation.")
     with st.container(border=True):
-        sec("Cohort flow", "disjoint partitions · split seeds 2024 / 2025")
+        sec("Cohort flow", "disjoint partitions · seeds 2024 / 2025")
         st.markdown(
-            '<div style="display:flex;gap:8px;align-items:stretch;">'
+            '<div style="display:flex;gap:8px;">'
             + "".join(
                 f'<div style="flex:1;background:#F8FAFC;border:1px solid #DDE4EB;'
                 f'border-radius:8px;padding:10px 14px;">'
@@ -288,107 +363,150 @@ with tab1:
             + "</div>", unsafe_allow_html=True)
 
 # --------------------------------------------------------------------------- #
-with tab2:
+with t2:
     c1, c2 = st.columns(2)
     with c1:
         with st.container(border=True):
-            sec("Kaplan–Meier by arm", "censoring = repository convention")
-            st.pyplot(fig_km(), width="stretch")
+            sec("Kaplan–Meier by arm", "hover for values · drag to zoom")
+            st.plotly_chart(fig_km(show_ci), width="stretch",
+                            config={"displaylogo": False})
     with c2:
         with st.container(border=True):
-            sec("95% CI · arm 1", "Greenwood band")
-            st.pyplot(fig_ci(1), width="stretch")
-    c3, c4 = st.columns(2)
-    with c3:
-        with st.container(border=True):
-            sec("730-day survival by risk group", "baseline CD4 tertile")
-            st.pyplot(fig_risk(), width="stretch")
-    with c4:
-        with st.container(border=True):
-            sec("Key survival metrics", "unadjusted")
-            a, b = st.columns(2)
-            a.metric("S(730) arm 0", f"{km['s730_0']:.3f}")
-            b.metric("S(730) arm 1", f"{km['s730_1']:.3f}")
-            a.metric("HR (1 vs 0)", f"{km['hr']:.2f}")
-            b.metric("Log-rank p", "< 0.001")
-            st.caption(f"HR 95% CI [{km['hr_lo']:.2f}, {km['hr_hi']:.2f}].")
+            sec("730-day survival by CD4 tertile")
+            st.plotly_chart(fig_risk(), width="stretch",
+                            config={"displaylogo": False})
+    a, bb, c = st.columns(3)
+    a.metric("HR (arm 1 vs 0)", f"{kms['hr']:.2f}",
+             help=f"95% CI {kms['lo']:.2f}–{kms['hi']:.2f}")
+    bb.metric("S(730) arm 0 / arm 1", f"{kms['s0']:.3f} / {kms['s1']:.3f}")
+    c.metric("Log-rank p", "< 0.001")
 
 # --------------------------------------------------------------------------- #
-with tab3:
+with t3:
     with st.container(border=True):
-        st.markdown(
-            '<span class="status no"><span class="dot"></span>'
-            'Real ACTG175 · decision: insufficient</span>', unsafe_allow_html=True)
-        st.markdown(
-            f"<div style='margin-top:10px'><b>Selected rule</b><br>"
-            f"<code>{RULE}</code> · discovery support <b>61</b> · "
-            f"fallback <b>True</b></div>", unsafe_allow_html=True)
-        st.caption("The 200-patient support floor cannot be met (largest leaf "
-                   "173), so the procedure falls back to a 61-patient subgroup. "
-                   "Commitment then requires the validation LCB to exceed zero.")
-
+        st.markdown('<span class="status no"><span class="dot"></span>'
+                    'real ACTG175 · decision: insufficient</span>',
+                    unsafe_allow_html=True)
+        st.markdown(f"<div style='margin-top:10px'><b>Selected rule</b><br>"
+                    f"<code>{RULE_TEXT}</code> · support <b>61</b> · "
+                    f"fallback <b>True</b></div>", unsafe_allow_html=True)
+        st.caption("The 200-patient floor cannot be met (largest leaf 173); the "
+                   "fallback is a 61-patient rule. Commitment needs LCB > 0.")
     k = st.columns(4)
-    k[0].metric("Validation effect", "+0.116", help="n = 31")
-    k[1].metric("Standard error", "0.222")
-    k[2].metric("One-sided 95% LCB", "−0.250", help="Below 0 → abstain")
-    k[3].metric("Overall τ(730)", "+0.124", help="95% CI −0.002 to +0.250")
-
-    c1, c2 = st.columns([0.52, 0.48])
+    k[0].metric("Effect (validation)", "+0.116", help="Validation effect, n = 31")
+    k[1].metric("SE", "0.222", help="Standard error of the validation effect")
+    k[2].metric("95% LCB", "−0.250", help="One-sided 95% lower confidence bound")
+    k[3].metric("Effect (assessment)", "+0.401", help="Descriptive only")
+    with st.container(border=True):
+        sec("Validation interval", "one-sided 95%")
+        st.plotly_chart(fig_lcb(), width="stretch",
+                        config={"displaylogo": False})
+    c1, c2 = st.columns(2)
     with c1:
         with st.container(border=True):
-            sec("Commitment arithmetic")
-            st.markdown("```text\n"
-                        "effect  = +0.116\n"
-                        "SE      =  0.222\n"
-                        "LCB     = effect − 1.645 × SE\n"
-                        "        = 0.116 − 0.365\n"
-                        "        = −0.249   →   < 0\n"
-                        "decision = INSUFFICIENT\n```")
+            sec("Why abstention is correct", "minimum detectable effect")
+            st.plotly_chart(fig_mde(), width="stretch",
+                            config={"displaylogo": False})
+            st.caption("A 61-patient rule needs an effect of 0.64 at 80% power; "
+                       "the observed effect is 0.11.")
     with c2:
         with st.container(border=True):
-            sec("Held-out assessment", "descriptive only")
-            st.markdown("| quantity | value |\n|---|---|\n"
-                        "| Effect | **+0.401** |\n"
-                        "| 95% CI | [+0.033, +0.770] |\n"
-                        "| n | 38 |\n"
-                        "| role | descriptive |")
-            st.caption("Not used for selection or commitment; not confirmatory.")
+            sec("Benefit separability (GATES)", "does the model rank patients?")
+            st.plotly_chart(fig_gates(), width="stretch",
+                            config={"displaylogo": False})
+            st.caption("Top − bottom +0.189 [−0.219, +0.583]: the quintiles are "
+                       "not monotone, so the ranking is not supported.")
 
 # --------------------------------------------------------------------------- #
-with tab4:
+with t4:
+    st.markdown('<div class="note">Live inference from the saved bundle. Move a '
+                'covariate and the prediction updates immediately. The subgroup '
+                'decision itself remains INSUFFICIENT on the real trial.</div>',
+                unsafe_allow_html=True)
+    c1, c2, c3 = st.columns([0.34, 0.33, 0.33])
+    with c1:
+        with st.container(border=True):
+            sec("Covariates", "rule uses cd40, wtkg, homo")
+            st.slider("cd40", 0.0, 1200.0, key="wi_cd40", step=5.0)
+            st.slider("wtkg", 30.0, 165.0, key="wi_wtkg", step=0.5)
+            st.slider("cd80", 0.0, 5100.0, key="wi_cd80", step=10.0)
+            st.slider("age", 10.0, 70.0, key="wi_age", step=1.0)
+            st.slider("karnof", 60.0, 100.0, key="wi_karnof", step=5.0)
+            st.toggle("homo", key="wi_homo")
+            st.toggle("race", key="wi_race")
+            st.toggle("drugs", key="wi_drugs")
+            st.toggle("symptom", key="wi_symptom")
+    with c2:
+        with st.container(border=True):
+            sec("Model output", "same standardisation as training")
+            vec = np.array([st.session_state[f"wi_{c}"] for c in COV], float)
+            z = (vec - MU) / SD
+            psi = float(b["cart"].predict(z.reshape(1, -1))[0])
+            dfz = pd.DataFrame(z.reshape(1, -1), columns=COV)
+            s0 = float(b["cox_arm0"].predict_survival_function(
+                dfz, times=[HORIZON]).iloc[0, 0])
+            s1 = float(b["cox_arm1"].predict_survival_function(
+                dfz, times=[HORIZON]).iloc[0, 0])
+            inside = all((z[f] <= t) if op == "<=" else (z[f] > t)
+                         for f, op, t in RULE)
+            st.metric("Predicted τ(730 | x)", f"{psi:+.3f}")
+            st.metric("Rule membership", "inside" if inside else "outside")
+            st.metric("Predicted S(730)", f"{s0:.3f} → {s1:.3f}",
+                      delta=f"{s1 - s0:+.3f}")
+            st.caption("ψ is the CART's prediction; S(730) comes from the saved "
+                       "per-arm Cox models.")
+    with c3:
+        with st.container(border=True):
+            sec("Predicted survival at 730")
+            st.plotly_chart(fig_surv_pair(s0, s1), width="stretch",
+                            config={"displaylogo": False})
+    with st.container(border=True):
+        sec("Rule path", "all three conditions must pass")
+        rows = []
+        for f, op, t in RULE:
+            val = float(st.session_state[f"wi_{COV[f]}"])
+            raw_thr = float(t * SD[f] + MU[f])
+            ok = (val <= raw_thr) if op == "<=" else (val > raw_thr)
+            rows.append({"condition": f"{COV[f]} {op} {raw_thr:.1f}",
+                         "value": f"{val:.1f}",
+                         "pass": "✓" if ok else "✗"})
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+
+# --------------------------------------------------------------------------- #
+with t5:
     st.markdown(
         '<div style="background:#FDF1DC;border:1px solid #F0DCB4;border-radius:8px;'
         'padding:10px 14px;margin-bottom:12px;color:#8A5A10;font-size:0.82rem;">'
         '<b>SIMULATION.</b> Outcomes are generated on the real ACTG175 '
         'covariates. These are not trial data and not evidence about ZDV+ddI.'
         '</div>', unsafe_allow_html=True)
-
     if syn.empty:
         st.info("Run `py -3.13 demo_synthetic_c200.py` first.")
     else:
-        strengths = syn["strength"].tolist()
-        default = 0.6 if 0.6 in strengths else strengths[-1]
         s = st.select_slider("Planted effect strength (log-HR inside the subgroup)",
-                             options=strengths, value=default)
+                             options=syn["strength"].tolist(),
+                             value=0.6 if 0.6 in syn["strength"].tolist()
+                             else syn["strength"].max())
         row = syn.loc[syn["strength"] == s].iloc[0]
         treat = row["decision"] == "TREAT"
-        badge = "ok" if treat else "no"
-
         st.markdown(
             f'<div style="display:flex;gap:10px;align-items:center;margin:6px 0 12px;">'
-            f'<span class="status {badge}" style="font-size:0.85rem;">'
+            f'<span class="status {"ok" if treat else "no"}" style="font-size:0.85rem;">'
             f'<span class="dot"></span>{row["decision"]}</span>'
             f'<span class="status sim">HR ≈ {np.exp(-s):.2f}</span></div>',
             unsafe_allow_html=True)
-
         k = st.columns(4)
-        k[0].metric("Validation effect", f"{row['validation_effect']:+.3f}")
-        k[1].metric("Standard error", f"{row['validation_se']:.3f}")
-        k[2].metric("One-sided LCB", f"{row['lcb']:+.3f}")
-        k[3].metric("Rule support", f"{int(row['support'])}")
-
-        c1, c2 = st.columns([0.5, 0.5])
+        k[0].metric("Effect (validation)", f"{row['validation_effect']:+.3f}")
+        k[1].metric("SE", f"{row['validation_se']:.3f}")
+        k[2].metric("95% LCB", f"{row['lcb']:+.3f}")
+        k[3].metric("Support", f"{int(row['support'])}")
+        c1, c2 = st.columns([0.52, 0.48])
         with c1:
+            with st.container(border=True):
+                sec("Decision across planted strengths")
+                st.plotly_chart(fig_synth(), width="stretch",
+                                config={"displaylogo": False})
+        with c2:
             with st.container(border=True):
                 sec("Discovered rule", "raw units")
                 st.markdown(f"<code>{row['rule']}</code>", unsafe_allow_html=True)
@@ -399,26 +517,12 @@ with tab4:
                     f"**{row['true_validation_effect']:+.3f}**\n"
                     f"- true effect, assessment "
                     f"**{row['true_assessment_effect']:+.3f}**")
-        with c2:
-            with st.container(border=True):
-                sec("Validation interval", "one-sided 95%")
-                st.pyplot(fig_interval(row), width="stretch")
+                st.caption("Split-first design: no patient copy crosses a split.")
+        st.dataframe(syn[["strength", "validation_effect", "validation_se", "lcb",
+                          "decision", "support", "purity", "recall"]].round(3),
+                     hide_index=True, width="stretch")
 
-        with st.container(border=True):
-            sec("Effect-strength scan", "same pipeline, same seed")
-            show = syn[["strength", "validation_effect", "validation_se", "lcb",
-                        "decision", "support", "purity", "recall"]].copy()
-            st.dataframe(show.round(3), hide_index=True, width="stretch")
-            st.caption("Split-first design: the 1,054 real patients are split "
-                       "before resampling, so no patient copy crosses partitions.")
-
-        st.markdown(
-            '<div class="note">At strength 0 the same pipeline abstains; the '
-            'commit path fires only when the simulated benefit is real. '
-            'Strength 0.6 corresponds to HR ≈ 0.55.</div>',
+st.markdown('<div class="note" style="margin-top:18px;text-align:center;">'
+            'CISCaRL · C200-commit · live inference from '
+            '<code>models/c200_commit_bundle.pkl</code></div>',
             unsafe_allow_html=True)
-
-st.markdown(
-    '<div class="note" style="margin-top:18px;text-align:center;">'
-    'CISCaRL · C200-commit · sources: results/CANONICAL_RESULTS.md, '
-    'results/demo_synthetic_c200_scan.csv</div>', unsafe_allow_html=True)

@@ -12,6 +12,10 @@ lime==0.2.0.1
 matplotlib==3.11.2
 joblib==1.6.0
 
+# Demo UI
+streamlit==1.64.0
+plotly==7.2.0
+
 # Notebook execution
 nbformat==5.11.1
 nbconvert==7.17.1
