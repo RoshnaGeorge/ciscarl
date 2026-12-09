@@ -1,0 +1,15 @@
+{
+  "gates_gap_top_minus_bottom": 0.18938963803858783,
+  "gates_gap_ci": [
+    -0.21919365759826293,
+    0.5829003460284856
+  ],
+  "gates_trend_slope": 0.007222460469332663,
+  "gates_supported": false,
+  "depth2_rule": "cd40 <= 407.5 & homo <= 0.5",
+  "depth2_support": 132,
+  "depth2_val_n": 56,
+  "depth2_effect": 0.2071460139171286,
+  "depth2_lcb": -0.04044777300679056,
+  "depth2_decision": "INSUFFICIENT"
+}
